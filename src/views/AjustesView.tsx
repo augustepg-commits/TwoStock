@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Trash2, RotateCcw, Calculator, Save } from 'lucide-react';
 import { useCatalog } from '../context/CatalogContext';
-import { formatDateTimeEs } from '../utils/catalogUtils';
+import { DEFAULT_NOTA_PUBLICACION, formatDateTimeEs } from '../utils/catalogUtils';
 
 export const AjustesView: React.FC = () => {
   const {
@@ -18,6 +18,10 @@ export const AjustesView: React.FC = () => {
   const [notaDraft, setNotaDraft] = useState(settings.notaPublicacion);
   const [carpetaDraft, setCarpetaDraft] = useState(settings.carpetaDestinoNombre);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    setNotaDraft(settings.notaPublicacion);
+  }, [settings.notaPublicacion]);
 
   const handleSaveSettings = () => {
     const num = parseFloat(factorDraft);
@@ -91,10 +95,10 @@ export const AjustesView: React.FC = () => {
             Nota final al copiar publicaciones (Mercado Libre / Facebook Marketplace)
           </span>
           <textarea
-            rows={3}
+            rows={12}
             value={notaDraft}
             onChange={(e) => setNotaDraft(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg bg-[#111215] border border-[#282C35] text-[#F4F6F9] text-[13px] focus:outline-none focus:border-[#33C6F4]"
+            className="w-full px-3 py-2 rounded-lg bg-[#111215] border border-[#282C35] text-[#F4F6F9] text-[12.5px] font-mono leading-relaxed focus:outline-none focus:border-[#33C6F4]"
           />
         </label>
 
@@ -204,7 +208,7 @@ export const AjustesView: React.FC = () => {
                 onClick={() => {
                   resetToReferenceData();
                   setFactorDraft('1.6');
-                  setNotaDraft('Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.');
+                  setNotaDraft(DEFAULT_NOTA_PUBLICACION);
                   setCarpetaDraft('publicaciones por publicar');
                   setConfirmReset(false);
                   notify('Datos de referencia restaurados', 'success');

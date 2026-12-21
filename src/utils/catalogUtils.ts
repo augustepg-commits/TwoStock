@@ -582,6 +582,51 @@ function extractPublicationsArray(jsonData: unknown): {
   throw new Error('El JSON de entrada no tiene un formato válido.');
 }
 
+export const LEGACY_DEFAULT_NOTA_PUBLICACION =
+  'Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.';
+
+export const DEFAULT_NOTA_PUBLICACION = [
+  '****************************************************',
+  'INFORMACION IMPORTANTE:',
+  'Todos nuestros precios son a tasa BCV',
+  'DESCUENTOS ESPECIALES para pagos en divisas',
+  '-Somos tienda virtual',
+  '-Todas las entregas se hacen PREVIO ACUERDO',
+  '-Contamos con una oficina donde puede retirar en persona',
+  '-Solo oferte cuando tenga la seguridad de que va a concretar su compra',
+  '****************************************************',
+  'UBICACIÓN',
+  '****************************************************',
+  'Oficina San Diego - Sector Campo Solo - Carabobo',
+  '****************************************************',
+  'HORARIO DE TRABAJO',
+  '****************************************************',
+  'De Lunes A Viernes',
+  'De 7:00am A 9:00pm',
+  'Fines de Semana Y Feriados',
+  'Entregas Previo Acuerdo',
+  '****************************************************',
+  'MÉTODOS DE PAGO',
+  '****************************************************',
+  '* Depósitos y/o Transferencias',
+  '* Efectivo',
+  '- Banesco',
+  '- Provincial',
+  '- Banco de Venezuela',
+  '- Pago Móvil',
+  '* Tarjetas de Débito (NOTA: Actualmente NO Tenemos Punto)',
+  '****************************************************',
+  'MÉTODOS DE DESPACHO',
+  '****************************************************',
+  '* Retiro Personalmente en Nuestra Oficina',
+  '* Servicio Delivery',
+  '* Envíos Cobro en Destino a Nivel Nacional',
+  '- MRW',
+  '- Zoom',
+  '- Domesa',
+  '- Tealca',
+].join('\n');
+
 /**
  * Builds a standalone Python (.py) script (stdlib only, no pip installs needed)
  * that reads the Mercado Libre JSON (passed via CLI or embedded), creates ordered
@@ -608,9 +653,7 @@ export function buildPythonScript(
   const factorVenta =
     options?.factor_venta ?? (typeof meta.factor_venta === 'number' ? meta.factor_venta : 1.6);
   const carpetaDestino = options?.carpeta_destino?.trim() || 'publicaciones por publicar';
-  const notaPublicacion =
-    options?.nota_publicacion?.trim() ||
-    'Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.';
+  const notaPublicacion = options?.nota_publicacion?.trim() || DEFAULT_NOTA_PUBLICACION;
 
   const generatedAt = new Date().toISOString();
   const metadataObj: Record<string, unknown> = {
@@ -946,9 +989,7 @@ export function buildFacebookMarketplaceScript(options: FacebookPublishOptions =
   const categoriaFb = options.categoria_fb?.trim() || 'Autopartes y accesorios';
   const estadoFb = options.estado_fb || 'Nuevo';
   const ubicacionFb = options.ubicacion_fb?.trim() || '';
-  const notaPublicacion =
-    options.nota_publicacion?.trim() ||
-    'Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.';
+  const notaPublicacion = options.nota_publicacion?.trim() || DEFAULT_NOTA_PUBLICACION;
   const limite = Math.max(1, Math.min(200, Math.round(options.limite_por_tanda ?? 10)));
   const pausaMin = Math.max(5, Math.min(300, Math.round(options.pausa_min_seg ?? 25)));
   const pausaMax = Math.max(pausaMin + 5, Math.min(600, Math.round(options.pausa_max_seg ?? 55)));
@@ -1004,6 +1045,7 @@ import sys
 import tempfile
 import time
 import traceback
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -1330,41 +1372,268 @@ def llenar_campo(page, selectores: list[str], valor: str, nombre: str) -> bool:
     return True
 
 
+def normalizar_texto(texto: str) -> str:
+    sin_tildes = "".join(
+        ch for ch in unicodedata.normalize("NFKD", texto or "")
+        if not unicodedata.combining(ch)
+    )
+    return re.sub(r"\\s+", " ", sin_tildes).strip().lower()
+
+
+def _dedup_textos(textos: list[str]) -> list[str]:
+    vistos: set[str] = set()
+    salida: list[str] = []
+    for t in textos:
+        limpio = (t or "").strip()
+        clave = normalizar_texto(limpio)
+        if not clave or clave in vistos:
+            continue
+        vistos.add(clave)
+        salida.append(limpio)
+    return salida
+
+
+def _buscar_y_cliquear_opcion(page, textos_objetivo: list[str], nombre_menu: str) -> bool:
+    """Busca la opción en menús/listas/diálogos flotantes de Facebook sin bloquear 30s."""
+    objetivos_norm = [(t, normalizar_texto(t)) for t in textos_objetivo]
+
+    # Contenedores típicos de dropdowns de Facebook Marketplace (Comet UI)
+    selectores_opciones = [
+        'div[role="listbox"] [role="option"]',
+        'div[role="menu"] [role="menuitem"]',
+        'div[role="menu"] [role="menuitemradio"]',
+        'div[role="dialog"] [role="option"]',
+        'div[role="dialog"] [role="menuitem"]',
+        'div[role="dialog"] [role="button"]',
+        'div[role="listbox"] span',
+        '[role="option"]',
+    ]
+
+    def intentar_clic() -> tuple[bool, list[str]]:
+        muestras: list[str] = []
+        # Primero buscamos coincidencia exacta normalizada, luego por subcadena
+        for modo in ("exacta", "parcial"):
+            for sel in selectores_opciones:
+                loc = page.locator(sel)
+                try:
+                    total = min(loc.count(), 120)
+                except Exception:
+                    continue
+                for i in range(total):
+                    el = loc.nth(i)
+                    try:
+                        if not el.is_visible():
+                            continue
+                        raw_txt = (el.inner_text(timeout=800) or "").strip()
+                        if not raw_txt or len(raw_txt) > 90:
+                            continue
+                        # Ignorar el botón mismo del formulario ("Categoría", "Estado", etc.)
+                        txt_norm = normalizar_texto(raw_txt)
+                        if not txt_norm or txt_norm in (
+                            "categoria", "category", "estado", "condicion", "condition",
+                            "siguiente", "next", "cerrar", "close", "atras", "back",
+                        ):
+                            continue
+                        if modo == "exacta" and len(muestras) < 12 and raw_txt not in muestras:
+                            muestras.append(raw_txt)
+
+                        for orig, obj_norm in objetivos_norm:
+                            coincide = (
+                                txt_norm == obj_norm
+                                if modo == "exacta"
+                                else (len(obj_norm) >= 4 and obj_norm in txt_norm)
+                            )
+                            if coincide:
+                                try:
+                                    el.scroll_into_view_if_needed(timeout=2000)
+                                except Exception:
+                                    pass
+                                try:
+                                    el.click(timeout=3000)
+                                    print(f"   ✓ {nombre_menu}: {raw_txt}")
+                                    pausa_humana(0.7, 1.3)
+                                    return True, muestras
+                                except Exception:
+                                    try:
+                                        el.click(force=True, timeout=2500)
+                                        print(f"   ✓ {nombre_menu}: {raw_txt}")
+                                        pausa_humana(0.7, 1.3)
+                                        return True, muestras
+                                    except Exception:
+                                        continue
+                    except Exception:
+                        continue
+        return False, muestras
+
+    ok, muestras = intentar_clic()
+    if ok:
+        return True
+
+    # Segundo intento desplazando la lista flotante hacia abajo por si la opción está oculta
+    for contenedor_sel in ('div[role="listbox"]', 'div[role="dialog"]', 'div[role="menu"]'):
+        cont = page.locator(contenedor_sel).last
+        try:
+            if cont.count() > 0 and cont.is_visible():
+                cont.evaluate("el => { el.scrollTop = Math.min(el.scrollHeight, el.scrollTop + 500); }")
+                pausa_humana(0.4, 0.7)
+                ok, mas = intentar_clic()
+                if ok:
+                    return True
+                for m in mas:
+                    if m not in muestras and len(muestras) < 12:
+                        muestras.append(m)
+        except Exception:
+            continue
+
+    if muestras:
+        print(f"   ℹ Opciones visibles en '{nombre_menu}': {', '.join(muestras[:8])}")
+    return False
+
+
 def elegir_opcion_menu(page, selectores_menu: list[str], textos_objetivo: list[str], nombre: str) -> bool:
+    objetivos = _dedup_textos(textos_objetivo)
     combo = localizar_primero(page, selectores_menu, timeout_ms=6000)
     if not combo:
         print(f"   ⚠ No se encontró el menú '{nombre}'. Selecciónalo manualmente.")
         return False
-    combo.click()
-    pausa_humana(0.5, 1.0)
-    for txt in textos_objetivo:
-        patron = re.compile(re.escape(txt), re.IGNORECASE)
-        opcion = page.get_by_role("option", name=patron)
+
+    try:
+        combo.scroll_into_view_if_needed(timeout=3000)
+    except Exception:
+        pass
+
+    try:
+        combo.click(timeout=4000)
+    except Exception:
         try:
-            if opcion.count() > 0 and opcion.first.is_visible():
-                opcion.first.click()
-                pausa_humana(0.4, 0.8)
-                return True
-        except Exception:
-            pass
-        fallback = page.locator(
-            f'div[role="listbox"] span:has-text("{txt}"), '
-            f'div[role="menu"] div[role="menuitem"]:has-text("{txt}"), '
-            f'div[role="option"]:has-text("{txt}")'
+            combo.click(force=True, timeout=3000)
+        except Exception as exc:
+            print(f"   ⚠ No se pudo abrir el menú '{nombre}': {exc}")
+            return False
+
+    pausa_humana(0.7, 1.2)
+
+    if _buscar_y_cliquear_opcion(page, objetivos, nombre):
+        return True
+
+    # Si el campo permite escribir para filtrar (input/combobox buscable), probamos con los primeros términos
+    try:
+        es_editable = combo.evaluate(
+            "el => el.tagName === 'INPUT' || el.querySelector?.('input') !== null"
         )
-        try:
-            if fallback.count() > 0 and fallback.first.is_visible():
-                fallback.first.click()
-                pausa_humana(0.4, 0.8)
-                return True
-        except Exception:
-            pass
+    except Exception:
+        es_editable = False
+
+    if es_editable:
+        input_interno = combo if combo.evaluate("el => el.tagName === 'INPUT'") else combo.locator("input").first
+        for termino in objetivos[:3]:
+            try:
+                input_interno.fill(termino, timeout=2500)
+                pausa_humana(0.6, 1.0)
+                if _buscar_y_cliquear_opcion(page, objetivos, nombre):
+                    return True
+            except Exception:
+                continue
+
     try:
         page.keyboard.press("Escape")
     except Exception:
         pass
-    print(f"   ⚠ No se pudo auto-elegir '{nombre}' ({textos_objetivo[0]}). Elígelo manualmente.")
+    print(f"   ⚠ No se pudo auto-elegir '{nombre}' ({objetivos[0]}). Elígelo manualmente y continúa.")
     return False
+
+
+def marcar_preferencias_entrega(page, silencioso_si_no_hay: bool = False) -> int:
+    """Marca las 3 casillas de 'Preferencias de entrega' en Facebook Marketplace."""
+    objetivos = [
+        ("Encuentro en un lugar público", ["encuentro en un lugar publico", "public meetup"]),
+        ("Retiro en la puerta", ["retiro en la puerta", "door pickup"]),
+        ("Entrega en la puerta", ["entrega en la puerta", "door dropoff"]),
+    ]
+    marcadas = 0
+    encontradas = 0
+
+    casillas = page.locator('input[type="checkbox"], [role="checkbox"]')
+    try:
+        total = min(casillas.count(), 40)
+    except Exception:
+        total = 0
+
+    for i in range(total):
+        cb = casillas.nth(i)
+        try:
+            # Sube hasta el contenedor más grande que contenga exactamente 1 casilla
+            texto_fila = cb.evaluate(
+                r"""(el) => {
+                    const partes = [];
+                    if (el.getAttribute('aria-label')) partes.push(el.getAttribute('aria-label'));
+                    const lblBy = el.getAttribute('aria-labelledby');
+                    if (lblBy) {
+                        for (const id of lblBy.split(/\\s+/)) {
+                            const ref = document.getElementById(id);
+                            if (ref && ref.innerText) partes.push(ref.innerText);
+                        }
+                    }
+                    let nodo = el;
+                    let mejor = el.parentElement;
+                    for (let depth = 0; depth < 6 && nodo && nodo.parentElement; depth++) {
+                        const padre = nodo.parentElement;
+                        const cnt = padre.querySelectorAll('input[type="checkbox"], [role="checkbox"]').length;
+                        if (cnt === 1) {
+                            mejor = padre;
+                            nodo = padre;
+                        } else {
+                            break;
+                        }
+                    }
+                    if (mejor && mejor.innerText) partes.push(mejor.innerText);
+                    return partes.join(' ');
+                }"""
+            )
+            norm = normalizar_texto(str(texto_fila or ""))
+            if not norm:
+                continue
+
+            coincidencia = None
+            for nombre_legible, aliases in objetivos:
+                if any(a in norm for a in aliases):
+                    coincidencia = nombre_legible
+                    break
+            if not coincidencia:
+                continue
+
+            encontradas += 1
+            esta_marcada = False
+            try:
+                es_input = cb.evaluate("el => el.tagName === 'INPUT'")
+                if es_input:
+                    esta_marcada = bool(cb.is_checked())
+                else:
+                    esta_marcada = (cb.get_attribute("aria-checked") or "").lower() == "true"
+            except Exception:
+                esta_marcada = (cb.get_attribute("aria-checked") or "").lower() == "true"
+
+            if esta_marcada:
+                continue
+
+            try:
+                cb.scroll_into_view_if_needed(timeout=2500)
+            except Exception:
+                pass
+            try:
+                cb.click(timeout=3000)
+            except Exception:
+                cb.click(force=True, timeout=2500)
+
+            marcadas += 1
+            print(f"   ✓ Entrega marcada: {coincidencia}")
+            pausa_humana(0.25, 0.5)
+        except Exception:
+            continue
+
+    if encontradas == 0 and not silencioso_si_no_hay:
+        print("   ℹ No se vieron las casillas de 'Preferencias de entrega' en este paso.")
+    return marcadas
 
 
 def esperar_sesion_fb(page) -> None:
@@ -1422,17 +1691,31 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
         opciones_categoria = [
             CATEGORIA_FB,
             "Autopartes",
+            "Autopartes y accesorios",
             "Piezas y accesorios",
+            "Piezas de auto",
+            "Piezas para autos",
+            "Repuestos y accesorios",
+            "Repuestos",
             "Auto parts",
             "Vehicle parts",
+            "Car parts",
         ]
         elegir_opcion_menu(
             page,
             [
+                'label[aria-label*="Categoría"]',
+                'label[aria-label*="Categoria"]',
+                'label[aria-label*="Category"]',
+                '[role="combobox"][aria-label*="Categoría"]',
+                '[role="combobox"][aria-label*="Category"]',
                 'label:has-text("Categoría")',
+                'label:has-text("Categoria")',
                 'label:has-text("Category")',
                 '[role="combobox"]:has-text("Categoría")',
                 '[role="combobox"]:has-text("Category")',
+                '[role="button"]:has-text("Categoría")',
+                '[role="button"]:has-text("Category")',
             ],
             opciones_categoria,
             "Categoría",
@@ -1449,10 +1732,19 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
         elegir_opcion_menu(
             page,
             [
+                'label[aria-label*="Estado"]',
+                'label[aria-label*="Condición"]',
+                'label[aria-label*="Condition"]',
+                '[role="combobox"][aria-label*="Estado"]',
+                '[role="combobox"][aria-label*="Condición"]',
                 'label:has-text("Estado")',
+                'label:has-text("Condición")',
                 'label:has-text("Condition")',
                 '[role="combobox"]:has-text("Estado")',
+                '[role="combobox"]:has-text("Condición")',
                 '[role="combobox"]:has-text("Condition")',
+                '[role="button"]:has-text("Estado")',
+                '[role="button"]:has-text("Condición")',
             ],
             opciones_estado,
             "Estado",
@@ -1493,6 +1785,8 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
                 except Exception:
                     pass
 
+        marcar_preferencias_entrega(page)
+
         if not auto_publicar:
             print(f"\\n   ✋ Revisa el anuncio en el navegador ({pub['titulo']} | \${pub['precio_fb']}).")
             print("   Pulsa Publicar en Facebook si todo está bien.")
@@ -1518,6 +1812,7 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
             if btn_sig and not btn_sig.get_attribute("aria-disabled") == "true":
                 btn_sig.click()
                 pausa_humana(1.8, 3.0)
+                marcar_preferencias_entrega(page, silencioso_si_no_hay=True)
             else:
                 break
 

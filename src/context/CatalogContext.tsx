@@ -10,7 +10,13 @@ import type {
   ToastItem,
 } from '../types/catalog';
 import { INITIAL_SNAPSHOT, INITIAL_WABCO_ENRICHED } from '../data/initialCatalogData';
-import { buildCarpetaUnificada, calcSalePrice, padId } from '../utils/catalogUtils';
+import {
+  DEFAULT_NOTA_PUBLICACION,
+  LEGACY_DEFAULT_NOTA_PUBLICACION,
+  buildCarpetaUnificada,
+  calcSalePrice,
+  padId,
+} from '../utils/catalogUtils';
 import { loadPersistedState, saveMeta, savePublishQueue, saveSnapshots } from '../utils/storage';
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -19,7 +25,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   simboloMoneda2: 'Bs.',
   etiquetaPrecio1: 'Precio 1 ($)',
   etiquetaPrecio2: 'Precio 2 (Bs)',
-  notaPublicacion: 'Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.',
+  notaPublicacion: DEFAULT_NOTA_PUBLICACION,
   carpetaDestinoNombre: 'publicaciones por publicar',
 };
 
@@ -88,7 +94,16 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setPublishQueue(saved.publishQueue);
         }
         if (saved.settings) {
-          setSettings({ ...DEFAULT_SETTINGS, ...saved.settings });
+          const savedNota = (saved.settings.notaPublicacion ?? '').trim();
+          const shouldMigrateNota =
+            !savedNota || savedNota === LEGACY_DEFAULT_NOTA_PUBLICACION;
+          setSettings({
+            ...DEFAULT_SETTINGS,
+            ...saved.settings,
+            notaPublicacion: shouldMigrateNota
+              ? DEFAULT_NOTA_PUBLICACION
+              : saved.settings.notaPublicacion,
+          });
         }
       }
       setReady(true);
