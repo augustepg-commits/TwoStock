@@ -2,17 +2,13 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   FileUp,
   GitCompareArrows,
-  FileJson2,
-  FolderKanban,
   ArrowRight,
-  Package,
-  Tags,
-  TrendingUp,
-  Calendar,
   CheckCircle2,
   Circle,
   Clock3,
   Upload,
+  Search,
+  ChevronRight,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -21,7 +17,7 @@ import {
   XAxis,
   YAxis,
   Tooltip,
-  CartesianGrid,
+  Cell,
 } from 'recharts';
 import type { ExportOutputTab, LastPublishedMarker, NavSection } from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
@@ -33,6 +29,8 @@ interface ResumenViewProps {
   onOpenExportTab: (tab: ExportOutputTab) => void;
   onOpenWizardStep: (step: number) => void;
 }
+
+type ProgressFilter = 'todas' | 'pendientes' | 'en_progreso' | 'publicadas';
 
 export const ResumenView: React.FC<ResumenViewProps> = ({
   onNavigate,
@@ -53,7 +51,8 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
     notify,
   } = useCatalog();
 
-  const [progressFilter, setProgressFilter] = useState<'todas' | 'pendientes' | 'en_progreso' | 'publicadas'>('todas');
+  const [progressFilter, setProgressFilter] = useState<ProgressFilter>('todas');
+  const [brandSearch, setBrandSearch] = useState('');
   const logInputRef = useRef<HTMLInputElement>(null);
 
   const brandStats = useMemo(() => buildBrandStats(activeSnapshot.items), [activeSnapshot.items]);
@@ -105,6 +104,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
     () => brandProgress.filter((b) => b.status === 'pendiente'),
     [brandProgress]
   );
+
   const totalPublishedItems = useMemo(
     () => brandProgress.reduce((acc, b) => acc + b.done, 0),
     [brandProgress]
@@ -114,18 +114,50 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
       ? Math.round((totalPublishedItems / activeSnapshot.totalItems) * 100)
       : 0;
 
-  const progressByBrand = useMemo(() => {
-    const map = new Map<string, (typeof brandProgress)[number]>();
-    for (const b of brandProgress) map.set(b.marca, b);
-    return map;
-  }, [brandProgress]);
+  // Suggest next brand to work on (in-progress first, then first pending)
+  const suggestedBrand = inProgressBrands[0] ?? pendingBrands[0] ?? null;
 
-  const filteredProgressBrands = useMemo(() => {
-    if (progressFilter === 'publicadas') return publishedBrands;
-    if (progressFilter === 'en_progreso') return inProgressBrands;
-    if (progressFilter === 'pendientes') return pendingBrands;
-    return [...inProgressBrands, ...pendingBrands];
-  }, [progressFilter, publishedBrands, inProgressBrands, pendingBrands]);
+  const visibleBrands = useMemo(() => {
+    const q = brandSearch.trim().toLowerCase();
+    const base =
+      progressFilter === 'publicadas'
+        ? publishedBrands
+        : progressFilter === 'en_progreso'
+          ? inProgressBrands
+          : progressFilter === 'pendientes'
+            ? pendingBrands
+            : [...publishedBrands, ...inProgressBrands, ...pendingBrands];
+    if (!q) return base;
+    return base.filter((b) => b.marca.toLowerCase().includes(q));
+  }, [progressFilter, publishedBrands, inProgressBrands, pendingBrands, brandSearch]);
+
+  const chartData = useMemo(
+    () =>
+      brandProgress.slice(0, 12).map((b) => ({
+        marca: b.marca,
+        total: b.total,
+        done: b.done,
+        status: b.status,
+      })),
+    [brandProgress]
+  );
+
+  const diffSummary = useMemo(() => {
+    if (!previousSnapshot) return null;
+    return compareCatalogs(previousSnapshot, activeSnapshot);
+  }, [previousSnapshot, activeSnapshot]);
+
+  const pendingQueue = publishQueue.filter((q) => q.estado === 'por_publicar').length;
+  const totalChanges = diffSummary
+    ? diffSummary.nuevos +
+      diffSummary.reingresos +
+      diffSummary.subieron +
+      diffSummary.bajaron +
+      diffSummary.cambioMixto +
+      diffSummary.cambioStock +
+      diffSummary.agotados +
+      diffSummary.eliminados
+    : 0;
 
   const handleToggleBrand = (marca: string, currentlyPublished: boolean) => {
     const count = setBrandPublished(marca, !currentlyPublished);
@@ -142,7 +174,10 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const data = JSON.parse(text) as Record<string, { estado?: string; codigo?: string; marca?: string; titulo?: string; fecha?: string }>;
+      const data = JSON.parse(text) as Record<
+        string,
+        { estado?: string; codigo?: string; marca?: string; titulo?: string; fecha?: string }
+      >;
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
         notify('El archivo no tiene el formato de publicados_fb.json.', 'warning');
         return;
@@ -173,36 +208,27 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
     }
   };
 
-  const diffSummary = useMemo(() => {
-    if (!previousSnapshot) return null;
-    return compareCatalogs(previousSnapshot, activeSnapshot);
-  }, [previousSnapshot, activeSnapshot]);
-
-  const pendingQueue = publishQueue.filter((q) => q.estado === 'por_publicar').length;
-  const withPhotos = publishQueue.filter((q) => q.fotos.length > 0).length;
-  const totalChanges = diffSummary
-    ? diffSummary.nuevos + diffSummary.subieron + diffSummary.bajaron + diffSummary.cambioMixto
-    : 0;
+  const chartHeight = Math.max(240, chartData.length * 34);
 
   return (
-    <div className="space-y-6">
-      {/* Header / Context */}
+    <div className="space-y-7">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[26px] font-bold tracking-tight text-[#F4F6F9] leading-tight">
-            Panel de repuestos
+        <div className="space-y-1">
+          <h1 className="font-display text-[26px] sm:text-[28px] font-bold tracking-tight text-[#F4F6F9] leading-tight">
+            Panel de control
           </h1>
-          <p className="text-[13.5px] text-[#98A1B0] mt-1">
-            Lista activa: <span className="text-[#F4F6F9] font-medium">{activeSnapshot.fecha_catalogo}</span>
-            {' · '}
+          <p className="text-[13.5px] text-[#9BA5B5]">
+            Lista activa {activeSnapshot.fecha_catalogo}
+            <span className="mx-2 text-[#454D5E]" aria-hidden="true">·</span>
             {activeSnapshot.proveedor}
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => onNavigate('comparador')}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] hover:text-[#F4F6F9] transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium text-[#E5E9F0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] hover:text-[#F4F6F9] transition-colors whitespace-nowrap shrink-0"
           >
             <GitCompareArrows className="w-4 h-4 text-[#33C6F4]" />
             <span>Comparar listas</span>
@@ -210,7 +236,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenWizardStep(1)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 transition-opacity"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
           >
             <FileUp className="w-4 h-4 stroke-[2.2]" />
             <span>Iniciar paso a paso</span>
@@ -218,139 +244,304 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
         </div>
       </div>
 
-      {/* 5-Step Workflow */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        {[
-          { step: '1', title: 'Cargar PDF', desc: 'Sube la lista del proveedor', onClick: () => onOpenWizardStep(1) },
-          { step: '2', title: 'Extraer datos', desc: `${activeSnapshot.totalItems} ítems · ${activeSnapshot.marcas.length} marcas`, onClick: () => onOpenWizardStep(2) },
-          { step: '3', title: 'Script JS (ML)', desc: 'Saca 3 fotos en un JSON', onClick: () => onOpenWizardStep(3) },
-          { step: '4', title: 'Python carpetas', desc: 'Ordena fotos, título y precio 1', onClick: () => onOpenWizardStep(4) },
-          { step: '5', title: 'Publicar en FB', desc: 'Automatiza FB Marketplace', highlight: true, onClick: () => onOpenWizardStep(5) },
-        ].map((item) => (
-          <button
-            key={item.step}
-            type="button"
-            onClick={item.onClick}
-            className={`text-left rounded-xl p-4 transition-colors flex items-start gap-3 border ${
-              item.highlight
-                ? 'bg-[#171C24] border-[#33C6F4]/50 hover:border-[#33C6F4]'
-                : 'bg-[#16181D] border-[#282C35] hover:border-[#33C6F4]/60'
-            }`}
-          >
-            <span
-              className={`font-mono text-[12px] font-semibold rounded-md w-7 h-7 flex items-center justify-center shrink-0 ${
-                item.highlight
-                  ? 'brand-gradient-bg text-[#0B0D11]'
-                  : 'text-[#33C6F4] bg-[#111215] border border-[#282C35]'
-              }`}
-            >
-              {item.step}
-            </span>
-            <div className="min-w-0">
-              <div className="font-display text-[13.5px] font-semibold text-[#F4F6F9] truncate">
-                {item.title}
-              </div>
-              <div className="text-[12px] text-[#8E97A6] truncate mt-0.5">{item.desc}</div>
+      {/* Focus Progress Bar: Where you left off + Single clear next action */}
+      <section className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="text-[12.5px] font-medium text-[#9BA5B5]">
+              Avance de publicación en Facebook Marketplace
             </div>
-          </button>
-        ))}
-      </div>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-display text-[22px] font-bold text-[#F4F6F9] tabular-nums">
+                {publishedBrands.length} de {brandProgress.length} marcas listas
+              </span>
+              <span className="font-mono text-[13px] text-[#33C6F4] tabular-nums">
+                {totalPublishedItems}/{activeSnapshot.totalItems} repuestos ({totalPct}%)
+              </span>
+            </div>
+            {lastPublished ? (
+              <p className="text-[12.5px] text-[#9BA5B5] truncate max-w-2xl">
+                Último marcado:{' '}
+                <button
+                  type="button"
+                  onClick={() => onSelectBrandInCatalog(lastPublished.marca)}
+                  className="text-[#F4F6F9] font-medium hover:text-[#33C6F4] transition-colors underline decoration-[#363C48] underline-offset-2"
+                >
+                  {lastPublished.marca} · {lastPublished.item}
+                </button>
+              </p>
+            ) : (
+              <p className="text-[12.5px] text-[#9BA5B5]">
+                Marca las marcas que ya subiste (por ejemplo Toyota) para llevar tu control diario.
+              </p>
+            )}
+          </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[#16181D] border border-[#282C35] rounded-xl p-5">
-          <div className="flex items-center justify-between text-[#8E97A6] text-[12.5px]">
-            <span>Repuestos en lista</span>
-            <Package className="w-4 h-4 text-[#33C6F4]" />
-          </div>
-          <div className="mt-2.5 font-display text-[30px] font-bold tracking-tight text-[#F4F6F9] tabular-nums leading-none">
-            {activeSnapshot.totalItems.toLocaleString('es-VE')}
-          </div>
-          <div className="mt-2 text-[12px] text-[#7D8798]">
-            {activeSnapshot.marcas.length} marcas detectadas
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <input
+              ref={logInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleImportLogFile(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => logInputRef.current?.click()}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4]/50 hover:text-[#F4F6F9] transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#33C6F4]" />
+              <span>Subir log FB</span>
+            </button>
+            {suggestedBrand && (
+              <button
+                type="button"
+                onClick={() => onSelectBrandInCatalog(suggestedBrand.marca)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-[#F4F6F9] bg-[#22262E] border border-[#33C6F4]/45 hover:border-[#33C6F4] transition-colors whitespace-nowrap"
+              >
+                <span>
+                  {suggestedBrand.status === 'en_progreso'
+                    ? `Continuar ${suggestedBrand.marca}`
+                    : `Siguiente: ${suggestedBrand.marca}`}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#33C6F4]" />
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="bg-[#16181D] border border-[#282C35] rounded-xl p-5">
-          <div className="flex items-center justify-between text-[#8E97A6] text-[12.5px]">
-            <span>Factor de ganancia</span>
-            <TrendingUp className="w-4 h-4 text-[#7C6AEF]" />
+        <div className="h-2 rounded-full bg-[#111215] overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#33C6F4] via-[#3E82F7] to-emerald-400 transition-transform duration-300 origin-left"
+            style={{ transform: `scaleX(${Math.min(1, Math.max(0, totalPct / 100))})` }}
+          />
+        </div>
+      </section>
+
+      {/* Clean KPI Strip (single elevation, hairline vertical dividers on desktop) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-[#16181D] border border-[#282C35] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#282C35]">
+        <div className="p-5">
+          <div className="text-[12.5px] text-[#9BA5B5]">Repuestos en lista</div>
+          <div className="mt-1.5 font-display text-[28px] font-bold tracking-tight text-[#F4F6F9] tabular-nums leading-none">
+            {activeSnapshot.totalItems.toLocaleString('es-VE')}
           </div>
-          <div className="mt-2.5 font-display text-[30px] font-bold tracking-tight text-[#F4F6F9] tabular-nums leading-none">
+          <div className="mt-2 text-[12px] text-[#8E97A6] tabular-nums">
+            {activeSnapshot.marcas.length} marcas activas
+          </div>
+        </div>
+
+        <div className="p-5">
+          <div className="text-[12.5px] text-[#9BA5B5]">Pendientes por subir</div>
+          <div className="mt-1.5 font-display text-[28px] font-bold tracking-tight text-[#F4F6F9] tabular-nums leading-none">
+            {(activeSnapshot.totalItems - totalPublishedItems).toLocaleString('es-VE')}
+          </div>
+          <div className="mt-2 text-[12px] text-[#8E97A6] tabular-nums">
+            {pendingBrands.length + inProgressBrands.length} marcas restantes
+          </div>
+        </div>
+
+        <div className="p-5">
+          <div className="text-[12.5px] text-[#9BA5B5]">Margen de venta</div>
+          <div className="mt-1.5 font-display text-[28px] font-bold tracking-tight text-[#33C6F4] tabular-nums leading-none">
             ×{settings.factorVenta.toFixed(2)}
           </div>
-          <div className="mt-2 text-[12px] text-[#7D8798]">
+          <div className="mt-2 text-[12px] text-[#8E97A6] tabular-nums">
             +{Math.round((settings.factorVenta - 1) * 100)}% sobre costo
           </div>
         </div>
 
-        <div className="bg-[#16181D] border border-[#282C35] rounded-xl p-5">
-          <div className="flex items-center justify-between text-[#8E97A6] text-[12.5px]">
-            <span>Por publicar</span>
-            <FolderKanban className="w-4 h-4 text-emerald-400" />
+        <div className="p-5">
+          <div className="text-[12.5px] text-[#9BA5B5]">
+            {diffSummary ? 'Cambios recientes' : 'Cola preparada'}
           </div>
-          <div className="mt-2.5 font-display text-[30px] font-bold tracking-tight text-[#F4F6F9] tabular-nums leading-none">
-            {pendingQueue}
+          <div className="mt-1.5 font-display text-[28px] font-bold tracking-tight text-[#F4F6F9] tabular-nums leading-none">
+            {diffSummary ? totalChanges : pendingQueue}
           </div>
-          <div className="mt-2 text-[12px] text-[#7D8798]">
-            {withPhotos} con fotos de Mercado Libre
-          </div>
-        </div>
-
-        <div className="bg-[#16181D] border border-[#282C35] rounded-xl p-5">
-          <div className="flex items-center justify-between text-[#8E97A6] text-[12.5px]">
-            <span>Listas guardadas</span>
-            <Tags className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="mt-2.5 font-display text-[30px] font-bold tracking-tight text-[#F4F6F9] tabular-nums leading-none">
-            {snapshots.length}
-          </div>
-          <div className="mt-2 text-[12px] text-[#7D8798]">
+          <div className="mt-2 text-[12px] text-[#8E97A6] tabular-nums">
             {diffSummary
-              ? `${totalChanges} cambios vs ${previousSnapshot?.fecha_catalogo}`
-              : 'Carga otra lista para comparar'}
+              ? `vs ${previousSnapshot?.fecha_catalogo}`
+              : `${snapshots.length} ${snapshots.length === 1 ? 'lista guardada' : 'listas guardadas'}`}
           </div>
         </div>
       </div>
 
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Bar Chart: SKUs by Brand */}
-        <section className="lg:col-span-2 bg-[#16181D] border border-[#282C35] rounded-xl p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-3 mb-5">
-            <div>
-              <h2 className="font-display text-[16px] font-semibold text-[#F4F6F9]">
-                Productos por marca
-              </h2>
-              <p className="text-[12.5px] text-[#8E97A6] mt-0.5">
-                Distribución detectada en la lista del {activeSnapshot.fecha_catalogo}
-              </p>
+      {/* Main Split: Brand Checklist (primary) + Horizontal Distribution Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        {/* Primary Interactive Brand Progress Table */}
+        <section className="lg:col-span-2 bg-[#16181D] border border-[#282C35] rounded-xl overflow-hidden">
+          <div className="p-5 border-b border-[#282C35] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-[17px] font-semibold text-[#F4F6F9]">
+                  Marcas y estado de publicación
+                </h2>
+                <p className="text-[12.5px] text-[#9BA5B5] mt-0.5">
+                  Toca el círculo para marcar una marca completa, o abre sus productos para avanzar uno por uno.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-56 shrink-0">
+                <Search className="w-3.5 h-3.5 text-[#8E97A6] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={brandSearch}
+                  onChange={(e) => setBrandSearch(e.target.value)}
+                  placeholder="Filtrar marca..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#111215] border border-[#282C35] text-[12.5px] text-[#F4F6F9] placeholder:text-[#7F899B] focus:outline-none focus:border-[#33C6F4]"
+                />
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('catalogo')}
-              className="text-[12.5px] font-medium text-[#33C6F4] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <span>Ver catálogo</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#111215] rounded-lg border border-[#232730]">
+              {(
+                [
+                  { id: 'todas', label: `Todas (${brandProgress.length})` },
+                  { id: 'pendientes', label: `Pendientes (${pendingBrands.length})` },
+                  { id: 'en_progreso', label: `En progreso (${inProgressBrands.length})` },
+                  { id: 'publicadas', label: `Publicadas (${publishedBrands.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setProgressFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors whitespace-nowrap tabular-nums ${
+                    progressFilter === tab.id
+                      ? 'bg-[#22262E] text-[#F4F6F9]'
+                      : 'text-[#9BA5B5] hover:text-[#F4F6F9]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="h-[290px] w-full">
+          <div className="divide-y divide-[#232730] max-h-[480px] overflow-y-auto">
+            {visibleBrands.length === 0 ? (
+              <div className="py-12 px-6 text-center text-[13px] text-[#9BA5B5]">
+                No hay marcas en esta vista. Prueba cambiar el filtro o la búsqueda.
+              </div>
+            ) : (
+              visibleBrands.map((b) => {
+                const isDone = b.status === 'publicada';
+                const isPartial = b.status === 'en_progreso';
+                return (
+                  <div
+                    key={b.marca}
+                    className={`px-5 py-3.5 flex items-center gap-3.5 transition-colors duration-150 ${
+                      isDone
+                        ? 'bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]'
+                        : 'hover:bg-[#1B1E24]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleToggleBrand(b.marca, isDone)}
+                      aria-label={
+                        isDone
+                          ? `Desmarcar ${b.marca} como publicada`
+                          : `Marcar ${b.marca} como publicada`
+                      }
+                      title={isDone ? 'Marcar como pendiente' : 'Marcar marca completa'}
+                      className="shrink-0 p-1 -m-1 rounded-full text-[#7F899B] hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#33C6F4] transition-colors"
+                    >
+                      {isDone ? (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                      ) : isPartial ? (
+                        <Clock3 className="w-5 h-5 text-amber-400" />
+                      ) : (
+                        <Circle className="w-5 h-5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectBrandInCatalog(b.marca)}
+                      className="flex-1 min-w-0 text-left group"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <span
+                          className={`text-[14px] font-semibold truncate transition-colors ${
+                            isDone
+                              ? 'text-emerald-300'
+                              : 'text-[#F4F6F9] group-hover:text-[#33C6F4]'
+                          }`}
+                        >
+                          {b.marca}
+                        </span>
+                        <span className="text-[12px] text-[#8E97A6]">
+                          {isDone
+                            ? 'Publicada'
+                            : isPartial
+                              ? `En progreso · faltan ${b.pending}`
+                              : `Pendiente · prom. $${b.avgP1.toFixed(2)}`}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-3 max-w-md">
+                        <div className="flex-1 h-1.5 rounded-full bg-[#111215] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-transform duration-300 origin-left ${
+                              isDone
+                                ? 'bg-emerald-400'
+                                : isPartial
+                                  ? 'bg-amber-400'
+                                  : 'bg-[#282C35]'
+                            }`}
+                            style={{ transform: `scaleX(${Math.max(0, b.pct / 100)})` }}
+                          />
+                        </div>
+                        <span className="font-mono text-[11.5px] text-[#9BA5B5] tabular-nums shrink-0 w-14 text-right">
+                          {b.done}/{b.total}
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectBrandInCatalog(b.marca)}
+                      className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-[#9BA5B5] hover:text-[#F4F6F9] hover:bg-[#22262E] transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>Ver ítems</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        {/* Horizontal Bar Chart (readable brand names, color reflects publish status) */}
+        <section className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 flex flex-col">
+          <div className="flex items-start justify-between gap-2 mb-4">
+            <div>
+              <h2 className="font-display text-[16px] font-semibold text-[#F4F6F9]">
+                Repuestos por marca
+              </h2>
+              <p className="text-[12px] text-[#9BA5B5] mt-0.5">
+                Verde: publicada · Ámbar: en avance · Azul: pendiente
+              </p>
+            </div>
+          </div>
+
+          <div className="w-full" style={{ height: chartHeight }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={brandStats} margin={{ top: 8, right: 8, left: -16, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#242831" vertical={false} />
+              <BarChart
+                data={chartData}
+                layout="vertical"
+                margin={{ top: 4, right: 18, left: 4, bottom: 4 }}
+              >
                 <XAxis
-                  dataKey="marca"
+                  type="number"
                   tick={{ fill: '#8E97A6', fontSize: 11 }}
                   axisLine={{ stroke: '#282C35' }}
                   tickLine={false}
-                  angle={-22}
-                  textAnchor="end"
-                  height={48}
                 />
                 <YAxis
-                  tick={{ fill: '#8E97A6', fontSize: 11 }}
+                  type="category"
+                  dataKey="marca"
+                  width={92}
+                  tick={{ fill: '#D2D7E0', fontSize: 11.5 }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -363,337 +554,91 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
                     fontSize: '12.5px',
                     color: '#F4F6F9',
                   }}
-                  formatter={(value: unknown) => [`${Number(value)} repuestos`, 'Cantidad']}
+                  formatter={(value: unknown) => [`${Number(value)} repuestos`, 'Total']}
                 />
-                <Bar dataKey="count" fill="#3E82F7" radius={[5, 5, 0, 0]} maxBarSize={44} />
+                <Bar dataKey="total" radius={[0, 5, 5, 0]} maxBarSize={20}>
+                  {chartData.map((entry) => (
+                    <Cell
+                      key={entry.marca}
+                      fill={
+                        entry.status === 'publicada'
+                          ? '#34D399'
+                          : entry.status === 'en_progreso'
+                            ? '#FBBF24'
+                            : '#3E82F7'
+                      }
+                    />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
-          </div>
-        </section>
-
-        {/* Quick Brand Export & Actions */}
-        <section className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 sm:p-6 flex flex-col">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-[16px] font-semibold text-[#F4F6F9]">
-              Marcas en lista
-            </h2>
-            <span className="font-mono text-[11.5px] text-[#7D8798] tabular-nums">
-              {brandStats.length}
-            </span>
-          </div>
-
-          <div className="divide-y divide-[#232730] flex-1 overflow-y-auto max-h-[290px] pr-1">
-            {brandStats.map((b) => {
-              const prog = progressByBrand.get(b.marca);
-              const isDone = prog?.status === 'publicada';
-              const isPartial = prog?.status === 'en_progreso';
-              return (
-                <div
-                  key={b.marca}
-                  className="py-2 flex items-center gap-2 hover:bg-[#1D2027] px-2 -mx-2 rounded-lg transition-colors"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleToggleBrand(b.marca, Boolean(isDone))}
-                    title={isDone ? `Desmarcar ${b.marca}` : `Marcar ${b.marca} como publicada`}
-                    aria-label={isDone ? `Desmarcar ${b.marca}` : `Marcar ${b.marca} como publicada`}
-                    className="shrink-0 p-0.5 text-[#5D6677] hover:text-emerald-400 transition-colors"
-                  >
-                    {isDone ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    ) : isPartial ? (
-                      <Clock3 className="w-4 h-4 text-amber-400" />
-                    ) : (
-                      <Circle className="w-4 h-4" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSelectBrandInCatalog(b.marca)}
-                    className="flex-1 min-w-0 flex items-center justify-between text-left"
-                  >
-                    <div className="min-w-0">
-                      <div
-                        className={`text-[13.5px] font-medium truncate ${
-                          isDone ? 'text-emerald-300' : 'text-[#F4F6F9]'
-                        }`}
-                      >
-                        {b.marca}
-                      </div>
-                      <div className="text-[11.5px] text-[#7D8798] tabular-nums">
-                        {isDone
-                          ? `Publicada · ${prog?.done}/${prog?.total}`
-                          : isPartial
-                            ? `Avance ${prog?.done}/${prog?.total}`
-                            : `Prom. $${b.avgP1.toFixed(2)}`}
-                      </div>
-                    </div>
-                    <span
-                      className={`font-mono text-[12.5px] tabular-nums shrink-0 ml-3 ${
-                        isDone ? 'text-emerald-400' : isPartial ? 'text-amber-300' : 'text-[#33C6F4]'
-                      }`}
-                    >
-                      {b.count}
-                    </span>
-                  </button>
-                </div>
-              );
-            })}
           </div>
 
           <button
             type="button"
-            onClick={() => onNavigate('exportar_json')}
-            className="mt-4 w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-[13px] font-medium text-[#F4F6F9] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] transition-colors"
+            onClick={() => onNavigate('catalogo')}
+            className="mt-4 w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[#E5E9F0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] transition-colors"
           >
-            <FileJson2 className="w-4 h-4 text-[#33C6F4]" />
-            <span>Preparar JSON por marca</span>
+            <span>Abrir catálogo completo</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#33C6F4]" />
           </button>
         </section>
       </div>
 
-      {/* Published Brands & Progress Tracker */}
-      <section className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="font-display text-[16px] font-semibold text-[#F4F6F9]">
-              Marcas ya publicadas y avance
-            </h2>
-            <p className="text-[12.5px] text-[#8E97A6]">
-              Marca una marca completa con un clic o entra a sus productos para llevar el control exacto de dónde te quedaste.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={logInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={(e) => void handleImportLogFile(e)}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => logInputRef.current?.click()}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4]/50 hover:text-[#F4F6F9] transition-colors"
-            >
-              <Upload className="w-3.5 h-3.5 text-[#33C6F4]" />
-              <span>Sincronizar publicados_fb.json</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Overall progress bar + Last marker */}
-        <div className="bg-[#111215] border border-[#232730] rounded-lg p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px]">
-            <div className="text-[#D2D7E0] tabular-nums">
-              <strong className="text-[#F4F6F9] font-mono">{totalPublishedItems}</strong> /{' '}
-              <span className="font-mono">{activeSnapshot.totalItems}</span> repuestos publicados ({totalPct}%)
-              {' · '}
-              <span className="text-emerald-400 font-medium">
-                {publishedBrands.length} de {brandProgress.length} marcas completas
-              </span>
-            </div>
-            {lastPublished && (
-              <button
-                type="button"
-                onClick={() => onSelectBrandInCatalog(lastPublished.marca)}
-                className="text-left sm:text-right text-[12px] text-[#33C6F4] hover:underline truncate max-w-full sm:max-w-[380px]"
-                title={`Último marcado: ${lastPublished.marca} · ${lastPublished.item}`}
-              >
-                Último marcado: <span className="font-semibold">{lastPublished.marca}</span> · {lastPublished.item}
-              </button>
-            )}
-          </div>
-          <div className="h-2 rounded-full bg-[#1B1E24] overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all duration-300 bg-gradient-to-r from-[#33C6F4] via-[#3E82F7] to-emerald-400"
-              style={{ width: `${Math.min(100, Math.max(0, totalPct))}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Filter tabs */}
-        <div className="flex flex-wrap gap-1.5">
+      {/* Compact 5-Step Flow Strip */}
+      <section className="space-y-3">
+        <h2 className="font-display text-[15px] font-semibold text-[#F4F6F9]">
+          Flujo rápido de trabajo
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 bg-[#16181D] border border-[#282C35] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[#282C35]">
           {[
-            { id: 'todas' as const, label: `Todas (${brandProgress.length})` },
-            { id: 'publicadas' as const, label: `Publicadas (${publishedBrands.length})` },
-            { id: 'en_progreso' as const, label: `En progreso (${inProgressBrands.length})` },
-            { id: 'pendientes' as const, label: `Pendientes (${pendingBrands.length})` },
-          ].map((tab) => (
+            { step: '1', title: 'Cargar PDF', desc: 'Lista nueva del proveedor', onClick: () => onOpenWizardStep(1) },
+            { step: '2', title: 'Revisar datos', desc: 'Cambios y precios', onClick: () => onOpenWizardStep(2) },
+            { step: '3', title: 'Buscar fotos', desc: 'Script JS de Mercado Libre', onClick: () => onOpenWizardStep(3) },
+            { step: '4', title: 'Crear carpetas', desc: 'Fotos + texto listo (.py)', onClick: () => onOpenWizardStep(4) },
+            { step: '5', title: 'Publicar en FB', desc: 'Bot automático Marketplace', onClick: () => onOpenWizardStep(5) },
+          ].map((item) => (
             <button
-              key={tab.id}
+              key={item.step}
               type="button"
-              onClick={() => setProgressFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors tabular-nums ${
-                progressFilter === tab.id
-                  ? 'bg-[#22262E] border-[#33C6F4] text-[#F4F6F9]'
-                  : 'bg-[#111215] border-[#282C35] text-[#98A1B0] hover:text-[#F4F6F9]'
-              }`}
+              onClick={item.onClick}
+              className="p-4 text-left hover:bg-[#1B1E24] transition-colors duration-150 flex items-start gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#33C6F4]"
             >
-              {tab.label}
+              <span className="font-mono text-[12px] font-semibold text-[#33C6F4] tabular-nums shrink-0 mt-0.5">
+                {item.step}.
+              </span>
+              <div className="min-w-0">
+                <div className="font-display text-[13.5px] font-semibold text-[#F4F6F9] truncate">
+                  {item.title}
+                </div>
+                <div className="text-[12px] text-[#9BA5B5] truncate mt-0.5">{item.desc}</div>
+              </div>
             </button>
           ))}
         </div>
-
-        {/* Published brands block (always shown in 'todas' or 'publicadas') */}
-        {(progressFilter === 'todas' || progressFilter === 'publicadas') && (
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2 text-[12px] font-medium text-emerald-400 uppercase tracking-wider">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Marcas ya publicadas ({publishedBrands.length})</span>
-            </div>
-            {publishedBrands.length === 0 ? (
-              <div className="text-[12.5px] text-[#7D8798] bg-[#111215] border border-dashed border-[#282C35] rounded-lg px-4 py-3">
-                Todavía no has marcado ninguna marca como publicada. Haz clic en el círculo junto a una marca (por ejemplo <strong className="text-[#D2D7E0]">TOYOTA</strong>) para marcarla como lista.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                {publishedBrands.map((b) => (
-                  <div
-                    key={b.marca}
-                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-500/8 border border-emerald-500/30"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectBrandInCatalog(b.marca)}
-                      className="min-w-0 flex items-center gap-2 text-left flex-1"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-emerald-200 truncate">{b.marca}</div>
-                        <div className="text-[11px] text-emerald-400/80 font-mono tabular-nums">
-                          {b.done}/{b.total} publicados
-                        </div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleBrand(b.marca, true)}
-                      className="text-[11px] text-[#98A1B0] hover:text-[#F4F6F9] px-2 py-1 rounded bg-[#16181D] border border-[#282C35] shrink-0"
-                    >
-                      Desmarcar
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Pending / In-progress brands block */}
-        {progressFilter !== 'publicadas' && (
-          <div className="space-y-2.5">
-            {progressFilter === 'todas' && (
-              <div className="flex items-center gap-2 text-[12px] font-medium text-[#98A1B0] uppercase tracking-wider">
-                <Clock3 className="w-3.5 h-3.5 text-[#33C6F4]" />
-                <span>Faltan por publicar ({inProgressBrands.length + pendingBrands.length})</span>
-              </div>
-            )}
-            {filteredProgressBrands.length === 0 ? (
-              <div className="text-[12.5px] text-emerald-300 bg-emerald-500/8 border border-emerald-500/25 rounded-lg px-4 py-3">
-                No hay marcas en esta categoría.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {filteredProgressBrands.map((b) => (
-                  <div
-                    key={b.marca}
-                    className={`rounded-lg p-3.5 border space-y-2.5 transition-colors ${
-                      b.status === 'en_progreso'
-                        ? 'bg-[#171C24] border-amber-500/35'
-                        : 'bg-[#111215] border-[#232730] hover:border-[#33C6F4]/40'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onSelectBrandInCatalog(b.marca)}
-                        className="min-w-0 text-left flex-1"
-                      >
-                        <div className="text-[13.5px] font-semibold text-[#F4F6F9] truncate hover:text-[#33C6F4]">
-                          {b.marca}
-                        </div>
-                        <div className="text-[11.5px] text-[#8E97A6] tabular-nums mt-0.5">
-                          {b.status === 'en_progreso'
-                            ? `${b.done}/${b.total} publicados · faltan ${b.pending}`
-                            : `${b.total} productos pendientes`}
-                        </div>
-                      </button>
-                      <span
-                        className={`font-mono text-[11px] px-2 py-0.5 rounded border shrink-0 tabular-nums ${
-                          b.status === 'en_progreso'
-                            ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
-                            : 'text-[#8E97A6] bg-[#16181D] border-[#282C35]'
-                        }`}
-                      >
-                        {b.pct}%
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 rounded-full bg-[#1B1E24] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          b.status === 'en_progreso' ? 'bg-amber-400' : 'bg-[#2C313C]'
-                        }`}
-                        style={{ width: `${b.pct}%` }}
-                      />
-                    </div>
-
-                    {b.status === 'en_progreso' && b.firstPending && (
-                      <div className="text-[11px] text-[#98A1B0] truncate">
-                        Siguiente pendiente: <span className="text-[#D2D7E0]">{b.firstPending}</span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleBrand(b.marca, false)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 hover:bg-emerald-500/20 transition-colors"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Marcar publicada</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectBrandInCatalog(b.marca)}
-                        className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] transition-colors shrink-0"
-                      >
-                        <span>Ver ítems</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </section>
 
       {/* Stored PDF Snapshots */}
-      <section className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-          <div>
-            <h2 className="font-display text-[16px] font-semibold text-[#F4F6F9]">
-              Historial de listas importadas
-            </h2>
-            <p className="text-[12.5px] text-[#8E97A6] mt-0.5">
-              Cada PDF cargado se almacena localmente para detectar precios cambiados y repuestos nuevos.
-            </p>
-          </div>
+      <section className="bg-[#16181D] border border-[#282C35] rounded-xl overflow-hidden">
+        <div className="p-5 border-b border-[#282C35]">
+          <h2 className="font-display text-[16px] font-semibold text-[#F4F6F9]">
+            Listas PDF guardadas
+          </h2>
+          <p className="text-[12.5px] text-[#9BA5B5] mt-0.5">
+            Se conservan en este navegador para detectar repuestos nuevos, agotados o cambios de precio.
+          </p>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[#282C35] text-[11.5px] uppercase tracking-wider text-[#7D8798]">
-                <th className="py-2.5 pr-4 font-medium">Fecha lista</th>
-                <th className="py-2.5 pr-4 font-medium">Archivo PDF</th>
-                <th className="py-2.5 pr-4 font-medium">Marcas</th>
-                <th className="py-2.5 pr-4 font-medium text-right">Repuestos</th>
-                <th className="py-2.5 pr-4 font-medium">Importado</th>
-                <th className="py-2.5 font-medium text-right">Acción</th>
+            <thead className="bg-[#1B1E24]/70">
+              <tr className="border-b border-[#282C35] text-[12px] text-[#9BA5B5]">
+                <th className="py-2.5 pl-5 pr-4 font-medium">Fecha</th>
+                <th className="py-2.5 px-4 font-medium">Archivo</th>
+                <th className="py-2.5 px-4 font-medium">Marcas</th>
+                <th className="py-2.5 px-4 font-medium text-right">Repuestos</th>
+                <th className="py-2.5 px-4 font-medium">Importado</th>
+                <th className="py-2.5 pl-4 pr-5 font-medium text-right">Estado</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#232730] text-[13px]">
@@ -701,23 +646,20 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
                 const isActive = snap.id === activeSnapshot.id;
                 return (
                   <tr key={snap.id} className="hover:bg-[#1B1E24]/70 transition-colors">
-                    <td className="py-3 pr-4 font-mono text-[#F4F6F9] tabular-nums whitespace-nowrap">
-                      <span className="inline-flex items-center gap-2">
-                        <Calendar className="w-3.5 h-3.5 text-[#33C6F4]" />
-                        {snap.fecha_catalogo}
-                      </span>
+                    <td className="py-3 pl-5 pr-4 font-mono text-[#F4F6F9] tabular-nums whitespace-nowrap">
+                      {snap.fecha_catalogo}
                     </td>
-                    <td className="py-3 pr-4 text-[#D2D7E0] max-w-[280px] truncate">
+                    <td className="py-3 px-4 text-[#D2D7E0] max-w-[280px] truncate">
                       {snap.nombreArchivo}
                     </td>
-                    <td className="py-3 pr-4 text-[#98A1B0] tabular-nums">{snap.marcas.length}</td>
-                    <td className="py-3 pr-4 text-right font-mono text-[#F4F6F9] tabular-nums">
+                    <td className="py-3 px-4 text-[#9BA5B5] tabular-nums">{snap.marcas.length}</td>
+                    <td className="py-3 px-4 text-right font-mono text-[#F4F6F9] tabular-nums">
                       {snap.totalItems}
                     </td>
-                    <td className="py-3 pr-4 text-[#8E97A6] whitespace-nowrap">
+                    <td className="py-3 px-4 text-[#9BA5B5] whitespace-nowrap">
                       {formatDateTimeEs(snap.importadoEn)}
                     </td>
-                    <td className="py-3 text-right whitespace-nowrap">
+                    <td className="py-3 pl-4 pr-5 text-right whitespace-nowrap">
                       {isActive ? (
                         <span className="text-[12px] font-medium text-[#33C6F4]">Activa</span>
                       ) : (

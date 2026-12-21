@@ -326,7 +326,7 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
             <button
               type="button"
               onClick={handleSendToQueue}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#0B0D11] brand-gradient-bg hover:opacity-90 whitespace-nowrap shrink-0"
             >
               <FolderPlus className="w-3.5 h-3.5 stroke-[2.3]" />
               <span>
@@ -338,15 +338,15 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
             <button
               type="button"
               onClick={() => void handleExportScript()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#E5E9F0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] whitespace-nowrap shrink-0"
             >
               <FileCode2 className="w-3.5 h-3.5 text-[#33C6F4]" />
-              <span>Script JS</span>
+              <span>Fotos ML (JS)</span>
             </button>
             <button
               type="button"
               onClick={handleExportJson}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#E5E9F0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] whitespace-nowrap shrink-0"
             >
               <FileJson2 className="w-3.5 h-3.5 text-[#33C6F4]" />
               <span>JSON</span>
@@ -354,15 +354,15 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
             <button
               type="button"
               onClick={() => void handleExportPython()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 whitespace-nowrap shrink-0"
             >
               <Terminal className="w-3.5 h-3.5" />
-              <span>.py</span>
+              <span>Carpetas (.py)</span>
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#E5E9F0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               <span>CSV</span>

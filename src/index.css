@@ -12,8 +12,8 @@
   --color-panel-hover: #22262E;
   --color-border-hairline: #282C35;
   --color-ink-primary: #F4F6F9;
-  --color-ink-secondary: #98A1B0;
-  --color-ink-muted: #6C7585;
+  --color-ink-secondary: #9BA5B5;
+  --color-ink-muted: #7F899B;
   --color-brand-cyan: #33C6F4;
   --color-brand-blue: #3E82F7;
   --color-brand-iris: #7C6AEF;
@@ -27,6 +27,8 @@
     color: #F4F6F9;
     font-size: 14px;
     line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1,
@@ -35,6 +37,7 @@
   h4 {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.015em;
   }
 
   /* Custom subtle dark scrollbar */

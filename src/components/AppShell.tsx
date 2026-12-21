@@ -23,34 +23,59 @@ interface AppShellProps {
 }
 
 const SECTION_META: Record<NavSection, { label: string; title: string }> = {
-  resumen: { label: 'Resumen', title: 'Resumen de Catálogo' },
-  flujo: { label: 'Paso a paso', title: 'Asistente Paso a Paso' },
-  cargar_pdf: { label: 'Cargar PDF', title: 'Importar Lista de Precios PDF' },
-  catalogo: { label: 'Catálogo', title: 'Repuestos y Doble Precio' },
-  comparador: { label: 'Comparador', title: 'Comparar Listas de Precios' },
-  exportar_json: { label: 'JS / .py / FB', title: 'Scripts: Mercado Libre, Carpetas y FB Marketplace' },
-  por_publicar: { label: 'Por publicar', title: 'Publicaciones por Publicar' },
-  ajustes: { label: 'Ajustes', title: 'Fórmula y Listas Guardadas' },
-  guia: { label: 'Guía fácil', title: 'Guía Fácil de Uso' },
+  resumen: { label: 'Inicio', title: 'Resumen general' },
+  flujo: { label: 'Paso a paso', title: 'Asistente paso a paso' },
+  cargar_pdf: { label: 'Cargar PDF', title: 'Importar lista PDF' },
+  catalogo: { label: 'Catálogo', title: 'Repuestos y precios' },
+  comparador: { label: 'Comparador', title: 'Comparar listas' },
+  exportar_json: { label: 'Scripts y bots', title: 'Scripts para fotos, carpetas y Facebook' },
+  por_publicar: { label: 'Por publicar', title: 'Cola de publicaciones' },
+  ajustes: { label: 'Ajustes', title: 'Configuración y listas guardadas' },
+  guia: { label: 'Guía', title: 'Guía rápida de uso' },
 };
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'resumen', label: 'Resumen', icon: LayoutGrid },
-  { id: 'flujo', label: 'Paso a paso', icon: ListChecks },
-  { id: 'cargar_pdf', label: 'Cargar PDF', icon: FileUp },
-  { id: 'catalogo', label: 'Catálogo', icon: Package },
-  { id: 'comparador', label: 'Comparador', icon: GitCompareArrows },
-  { id: 'exportar_json', label: 'JS / .py / FB', icon: FileJson2 },
-  { id: 'por_publicar', label: 'Por publicar', icon: FolderKanban },
-  { id: 'ajustes', label: 'Ajustes', icon: Settings },
-  { id: 'guia', label: 'Guía fácil', icon: BookOpen },
+const NAV_GROUPS: {
+  label: string;
+  items: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[];
+}[] = [
+  {
+    label: 'Principal',
+    items: [
+      { id: 'resumen', label: 'Inicio', icon: LayoutGrid },
+      { id: 'flujo', label: 'Paso a paso', icon: ListChecks },
+      { id: 'catalogo', label: 'Catálogo', icon: Package },
+    ],
+  },
+  {
+    label: 'Herramientas',
+    items: [
+      { id: 'cargar_pdf', label: 'Cargar PDF', icon: FileUp },
+      { id: 'comparador', label: 'Comparador', icon: GitCompareArrows },
+      { id: 'exportar_json', label: 'Scripts y bots', icon: FileJson2 },
+      { id: 'por_publicar', label: 'Por publicar', icon: FolderKanban },
+    ],
+  },
+  {
+    label: 'Sistema',
+    items: [
+      { id: 'ajustes', label: 'Ajustes', icon: Settings },
+      { id: 'guia', label: 'Guía', icon: BookOpen },
+    ],
+  },
 ];
 
 export const AppShell: React.FC<AppShellProps> = ({ activeSection, onNavigate, children }) => {
-  const { activeSnapshot, publishQueue, settings, snapshots } = useCatalog();
+  const { activeSnapshot, publishQueue, settings, snapshots, publishedCodes } = useCatalog();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const pendingPublishCount = publishQueue.filter((i) => i.estado === 'por_publicar').length;
+  const publishedInActive = activeSnapshot.items.filter((it) =>
+    publishedCodes.has(it.codigo.trim().toUpperCase())
+  ).length;
+  const publishedPct =
+    activeSnapshot.totalItems > 0
+      ? Math.round((publishedInActive / activeSnapshot.totalItems) * 100)
+      : 0;
 
   const handleSelect = (id: NavSection) => {
     onNavigate(id);
@@ -64,72 +89,98 @@ export const AppShell: React.FC<AppShellProps> = ({ activeSection, onNavigate, c
           type="button"
           onClick={() => handleSelect('resumen')}
           className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[#33C6F4] rounded-md"
-          aria-label="Ir al resumen de TwoStock"
+          aria-label="Ir al inicio de TwoStock"
         >
           <BrandLogo />
         </button>
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 text-[#8A93A2] hover:text-[#F4F6F9] rounded-md"
+          className="lg:hidden p-2 text-[#98A1B0] hover:text-[#F4F6F9] rounded-md"
           aria-label="Cerrar menú"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto" aria-label="Navegación principal">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeSection === item.id;
-          const count =
-            item.id === 'catalogo'
-              ? activeSnapshot.totalItems
-              : item.id === 'por_publicar' && pendingPublishCount > 0
-              ? pendingPublishCount
-              : item.id === 'comparador'
-              ? snapshots.length
-              : null;
+      <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label="Navegación principal">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label} className="space-y-1">
+            <div className="px-3 pb-1 text-[11.5px] font-medium text-[#7F899B]">
+              {group.label}
+            </div>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              const count =
+                item.id === 'catalogo'
+                  ? activeSnapshot.totalItems
+                  : item.id === 'por_publicar' && pendingPublishCount > 0
+                  ? pendingPublishCount
+                  : item.id === 'comparador' && snapshots.length > 1
+                  ? snapshots.length
+                  : null;
 
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelect(item.id)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#33C6F4] ${
-                active
-                  ? 'bg-[#22262E] text-[#F4F6F9]'
-                  : 'text-[#8E97A6] hover:bg-[#1D2027] hover:text-[#E5E9F0]'
-              }`}
-              aria-current={active ? 'page' : undefined}
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <Icon
-                  className={`w-[17px] h-[17px] shrink-0 ${
-                    active ? 'text-[#33C6F4]' : 'text-[#6C7585]'
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelect(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#33C6F4] ${
+                    active
+                      ? 'bg-[#22262E] text-[#F4F6F9]'
+                      : 'text-[#9BA5B5] hover:bg-[#1D2027] hover:text-[#F4F6F9]'
                   }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </span>
-              {count !== null && (
-                <span className="font-mono text-[11px] tabular-nums text-[#8A93A2]">
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon
+                      className={`w-[17px] h-[17px] shrink-0 ${
+                        active ? 'text-[#33C6F4]' : 'text-[#7F899B]'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {count !== null && (
+                    <span
+                      className={`font-mono text-[11.5px] tabular-nums shrink-0 ${
+                        active ? 'text-[#33C6F4]' : 'text-[#8E97A6]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       <div className="px-4 py-4 border-t border-[#282C35] space-y-3 shrink-0">
-        <div className="space-y-1.5 text-[11.5px]">
-          <div className="flex items-center justify-between text-[#8A93A2]">
+        <div className="space-y-1.5 text-[12px]">
+          <div className="flex items-center justify-between text-[#98A1B0]">
+            <span>Publicados</span>
+            <span className="font-mono text-emerald-400 tabular-nums">
+              {publishedInActive}/{activeSnapshot.totalItems} ({publishedPct}%)
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full bg-[#111215] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#33C6F4] to-emerald-400 transition-transform duration-300 origin-left"
+              style={{ transform: `scaleX(${Math.min(1, Math.max(0, publishedPct / 100))})` }}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5 text-[11.5px] pt-2.5 border-t border-[#232730]">
+          <div className="flex items-center justify-between text-[#98A1B0]">
             <span>Lista activa</span>
             <span className="font-mono text-[#F4F6F9] tabular-nums">
               {activeSnapshot.fecha_catalogo}
             </span>
           </div>
-          <div className="flex items-center justify-between text-[#8A93A2]">
+          <div className="flex items-center justify-between text-[#98A1B0]">
             <span>Factor de venta</span>
             <span className="font-mono text-[#33C6F4] tabular-nums">
               ×{settings.factorVenta.toFixed(2)}
@@ -137,15 +188,15 @@ export const AppShell: React.FC<AppShellProps> = ({ activeSection, onNavigate, c
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 pt-3 border-t border-[#232730]">
+        <div className="flex items-center gap-2.5 pt-2.5 border-t border-[#232730]">
           <div className="w-8 h-8 rounded-full bg-[#22262E] border border-[#2F3542] flex items-center justify-center shrink-0">
             <TwoStockMark className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="text-[12.5px] font-medium text-[#F4F6F9] truncate leading-tight">
-              Línea Pesada Diésel
+              Repuestos Diésel
             </div>
-            <div className="text-[11px] text-[#7D8798] truncate leading-tight mt-0.5">
+            <div className="text-[11px] text-[#8E97A6] truncate leading-tight mt-0.5">
               ML · FB Marketplace
             </div>
           </div>
