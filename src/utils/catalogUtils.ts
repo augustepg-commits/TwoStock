@@ -467,6 +467,414 @@ export function buildScraperScript(
 `;
 }
 
+export function buildPythonFilename(marca: string, suffix = ''): string {
+  const cleanMarca = normalizeToken(marca || 'PUBLICATIONS') || 'PUBLICATIONS';
+  const cleanSuffix = suffix ? `_${normalizeToken(suffix)}` : '';
+  return `organizar_${cleanMarca.toLowerCase()}${cleanSuffix.toLowerCase()}.py`;
+}
+
+/**
+ * Normalizes any object key to a safe ASCII snake_case identifier
+ * (removes accents/tildes/ñ, replaces spaces/punctuation, avoids leading digits).
+ */
+export function normalizeAsciiKey(rawKey: string): string {
+  const cleaned = String(rawKey ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toLowerCase();
+  if (!cleaned) return 'campo';
+  return /^[0-9]/.test(cleaned) ? `k_${cleaned}` : cleaned;
+}
+
+function normalizeJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(normalizeJsonValue);
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      out[normalizeAsciiKey(k)] = normalizeJsonValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function escapePythonString(value: string): string {
+  let out = '"';
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    const code = value.charCodeAt(i);
+    if (ch === '\\') out += '\\\\';
+    else if (ch === '"') out += '\\"';
+    else if (ch === '\n') out += '\\n';
+    else if (ch === '\r') out += '\\r';
+    else if (ch === '\t') out += '\\t';
+    else if (code === 0x2028) out += '\\u2028';
+    else if (code === 0x2029) out += '\\u2029';
+    else if (code < 0x20) out += `\\x${code.toString(16).padStart(2, '0')}`;
+    else out += ch;
+  }
+  out += '"';
+  return out;
+}
+
+function toPythonLiteral(value: unknown, indent = 0): string {
+  const pad = '  '.repeat(indent);
+  const nextPad = '  '.repeat(indent + 1);
+
+  if (value === null || value === undefined) return 'None';
+  if (typeof value === 'boolean') return value ? 'True' : 'False';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'None';
+  if (typeof value === 'string') return escapePythonString(value);
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '[]';
+    const items = value.map((item) => `${nextPad}${toPythonLiteral(item, indent + 1)}`);
+    return `[\n${items.join(',\n')},\n${pad}]`;
+  }
+
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length === 0) return '{}';
+    const lines = entries.map(
+      ([k, v]) => `${nextPad}${escapePythonString(k)}: ${toPythonLiteral(v, indent + 1)}`
+    );
+    return `{\n${lines.join(',\n')},\n${pad}}`;
+  }
+
+  return escapePythonString(String(value));
+}
+
+function extractPublicationsArray(jsonData: unknown): {
+  items: unknown[];
+  meta: Record<string, unknown>;
+} {
+  if (Array.isArray(jsonData)) {
+    return { items: jsonData, meta: {} };
+  }
+  if (jsonData !== null && typeof jsonData === 'object') {
+    const normalizedRoot = normalizeJsonValue(jsonData) as Record<string, unknown>;
+    const listCandidate =
+      Array.isArray(normalizedRoot.items)
+        ? normalizedRoot.items
+        : Array.isArray(normalizedRoot.catalogo)
+        ? normalizedRoot.catalogo
+        : Array.isArray(normalizedRoot.publicaciones)
+        ? normalizedRoot.publicaciones
+        : null;
+
+    if (!listCandidate) {
+      throw new Error('El JSON debe ser un arreglo [...] o un objeto con la clave "items", "ítems" o "catalogo".');
+    }
+
+    const meta: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(normalizedRoot)) {
+      if (k === 'items' || k === 'catalogo' || k === 'publicaciones') continue;
+      meta[k] = v;
+    }
+    return { items: listCandidate, meta };
+  }
+  throw new Error('El JSON de entrada no tiene un formato válido.');
+}
+
+/**
+ * Builds a standalone Python (.py) script (stdlib only, no pip installs needed)
+ * that reads the Mercado Libre JSON (passed via CLI or embedded), creates ordered
+ * folders inside "publicaciones por publicar", downloads every photo, and saves
+ * info.txt + datos.json with title and Precio 1 (plus Precio 2 and sale prices).
+ */
+export function buildPythonScript(
+  jsonData: unknown,
+  options?: {
+    fecha_catalogo?: string;
+    factor_venta?: number;
+    marca?: string;
+    carpeta_destino?: string;
+  }
+): { pythonCode: string; count: number; filename: string } {
+  const { items, meta } = extractPublicationsArray(jsonData);
+  const normalizedItems = items.map(normalizeJsonValue);
+
+  const marca = options?.marca ?? (typeof meta.marca === 'string' ? meta.marca : 'PUBLICATIONS');
+  const fechaCatalogo =
+    options?.fecha_catalogo ?? (typeof meta.fecha_catalogo === 'string' ? meta.fecha_catalogo : '');
+  const factorVenta =
+    options?.factor_venta ?? (typeof meta.factor_venta === 'number' ? meta.factor_venta : 1.6);
+  const carpetaDestino = options?.carpeta_destino?.trim() || 'publicaciones por publicar';
+
+  const generatedAt = new Date().toISOString();
+  const metadataObj: Record<string, unknown> = {
+    ...meta,
+    fecha_catalogo: fechaCatalogo,
+    generado: generatedAt,
+    factor_venta: factorVenta,
+    marca,
+    total: normalizedItems.length,
+  };
+
+  const filename = buildPythonFilename(marca);
+
+  const pythonCode = `# -*- coding: utf-8 -*-
+"""
+TwoStock — Organizador automático de carpetas y fotos (Paso 4 del flujo).
+Marca: ${marca.replace(/"""/g, "'''")}
+Fecha catálogo: ${fechaCatalogo.replace(/"""/g, "'''")}
+Total de publicaciones: ${normalizedItems.length}
+
+No requiere instalar librerías externas (solo Python 3 estándar).
+
+Uso:
+  1) Con el JSON descargado por el script JS de Mercado Libre:
+       python ${filename} catalogo_${normalizeToken(marca) || 'MARCA'}.json
+
+  2) Sin argumentos: usa el archivo catalogo_*.json en esta misma carpeta
+     o los datos integrados en PUBLICATIONS.
+
+  3) Solo crear carpetas y archivos de texto (sin descargar fotos):
+       python ${filename} --sin-fotos
+"""
+
+import json
+import re
+import sys
+import unicodedata
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+CARPETA_SALIDA = Path(${escapePythonString(carpetaDestino)})
+TIMEOUT_SEGUNDOS = 20
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+METADATA = ${toPythonLiteral(metadataObj, 0)}
+
+PUBLICATIONS = ${toPythonLiteral(normalizedItems, 0)}
+
+
+def normalizar_clave(clave: str) -> str:
+    txt = unicodedata.normalize("NFD", str(clave))
+    txt = "".join(c for c in txt if not unicodedata.combining(c))
+    txt = re.sub(r"[^a-zA-Z0-9]+", "_", txt).strip("_").lower()
+    return txt or "campo"
+
+
+def normalizar_valor(valor):
+    if isinstance(valor, dict):
+        return {normalizar_clave(k): normalizar_valor(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [normalizar_valor(x) for x in valor]
+    return valor
+
+
+def limpiar_nombre_carpeta(nombre: str) -> str:
+    limpio = str(nombre or "").strip()
+    limpio = re.sub(r'[<>:"/\\\\|?*]+', "_", limpio)
+    limpio = re.sub(r"\\s+", " ", limpio).strip(" .")
+    return limpio[:140] or "sin_nombre"
+
+
+def slug_mayus(texto: str) -> str:
+    txt = unicodedata.normalize("NFD", str(texto or ""))
+    txt = "".join(c for c in txt if not unicodedata.combining(c))
+    txt = re.sub(r"[^a-zA-Z0-9]+", "_", txt).strip("_").upper()
+    return txt or "SIN_NOMBRE"
+
+
+def fmt_precio(valor) -> str:
+    if valor is None or valor == "":
+        return "0.00"
+    try:
+        return f"{float(valor):.2f}"
+    except (TypeError, ValueError):
+        return str(valor)
+
+
+def cargar_fuente(args: list[str]) -> tuple[dict, list[dict]]:
+    json_arg = next((a for a in args if not a.startswith("--") and a.lower().endswith(".json")), None)
+    ruta_json = Path(json_arg) if json_arg else None
+
+    if ruta_json and ruta_json.is_file():
+        print(f"📂 Leyendo JSON indicado: {ruta_json}")
+        raw = json.loads(ruta_json.read_text(encoding="utf-8"))
+    elif not json_arg:
+        candidatos = sorted(Path(".").glob("catalogo_*.json"))
+        if candidatos:
+            print(f"📂 Detectado automáticamente: {candidatos[0]}")
+            raw = json.loads(candidatos[0].read_text(encoding="utf-8"))
+        else:
+            print("📦 Usando lista integrada PUBLICATIONS.")
+            return dict(METADATA), list(PUBLICATIONS)
+    else:
+        raise FileNotFoundError(f"No se encontró el archivo JSON: {json_arg}")
+
+    norm = normalizar_valor(raw)
+    if isinstance(norm, list):
+        return dict(METADATA), norm
+    lista = norm.get("catalogo") or norm.get("items") or norm.get("publicaciones") or []
+    meta = {k: v for k, v in norm.items() if k not in ("catalogo", "items", "publicaciones")}
+    return meta, lista
+
+
+def descargar_imagen(url: str, destino: Path) -> bool:
+    if destino.is_file() and destino.stat().st_size > 0:
+        return True
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=TIMEOUT_SEGUNDOS) as resp:
+        data = resp.read()
+    if not data:
+        return False
+    destino.write_bytes(data)
+    return True
+
+
+def construir_info_txt(pub: dict, titulo: str, marca: str, codigo: str, precio_1, precio_1_venta, fotos: list[dict]) -> str:
+    lineas = [
+        f"TITULO: {titulo}",
+        f"MARCA: {marca}",
+        f"CODIGO: {codigo}",
+        f"PRECIO 1 ($ COSTO): {fmt_precio(precio_1)}",
+        f"PRECIO 1 ($ VENTA): {fmt_precio(precio_1_venta)}",
+    ]
+    precio_2 = pub.get("precio_2_bolivares")
+    precio_2_venta = pub.get("precio_bs_venta")
+    if precio_2 is not None:
+        lineas.append(f"PRECIO 2 (BS COSTO): {fmt_precio(precio_2)}")
+    if precio_2_venta is not None:
+        lineas.append(f"PRECIO 2 (BS VENTA): {fmt_precio(precio_2_venta)}")
+
+    lineas.extend([
+        "",
+        "--- TEXTO PARA PUBLICAR ---",
+        f"{titulo} ({marca})",
+        f"Código: {codigo}",
+        f"Precio: \${fmt_precio(precio_1_venta)}",
+    ])
+
+    if fotos:
+        lineas.append("")
+        lineas.append("--- FOTOS DE ORIGEN ---")
+        for f in fotos:
+            if isinstance(f, dict):
+                lineas.append(f"- {f.get('archivo', 'foto.webp')}: {f.get('url_publicacion') or f.get('url_hd', '')}")
+
+    return "\\n".join(lineas) + "\\n"
+
+
+def organizar_publicaciones(meta: dict, lista: list[dict], descargar_fotos: bool = True) -> None:
+    CARPETA_SALIDA.mkdir(parents=True, exist_ok=True)
+    factor = float(meta.get("factor_venta") or METADATA.get("factor_venta") or 1.6)
+    marca_default = str(meta.get("marca") or METADATA.get("marca") or "GENERAL")
+
+    total = len(lista)
+    carpetas_ok = 0
+    fotos_ok = 0
+    fotos_err = 0
+
+    print(f"▶ Organizando {total} publicaciones en '{CARPETA_SALIDA}/' (factor x{factor:.2f})...")
+
+    for idx, pub in enumerate(lista, start=1):
+        id_str = str(pub.get("id") or f"{idx:03d}")
+        marca = str(pub.get("marca") or marca_default)
+        codigo = str(pub.get("codigo") or pub.get("sku") or f"ITEM-{idx:03d}")
+        titulo = str(pub.get("item") or pub.get("titulo") or pub.get("title") or "SIN TITULO").strip()
+
+        precio_1 = pub.get("precio_1_dolares")
+        if precio_1 is None:
+            precio_1 = pub.get("precio") if pub.get("precio") is not None else pub.get("price")
+
+        precio_1_venta = pub.get("precio_usd_venta")
+        if precio_1_venta is None and precio_1 is not None:
+            try:
+                precio_1_venta = round(float(precio_1) * factor, 2)
+            except (TypeError, ValueError):
+                precio_1_venta = precio_1
+
+        precio_1_label = fmt_precio(precio_1_venta if precio_1_venta is not None else precio_1)
+        carpeta_base = pub.get("carpeta_unificada") or f"{id_str} - {slug_mayus(marca)}_{slug_mayus(titulo)}"
+        nombre_carpeta = limpiar_nombre_carpeta(f"{carpeta_base} - \${precio_1_label}")
+
+        sub_marca = limpiar_nombre_carpeta(slug_mayus(marca))
+        destino = CARPETA_SALIDA / sub_marca / nombre_carpeta
+        destino.mkdir(parents=True, exist_ok=True)
+        carpetas_ok += 1
+
+        fotos = pub.get("fotos") or pub.get("imagenes") or pub.get("images") or []
+        descargadas_item = 0
+        if descargar_fotos:
+            for f_idx, foto in enumerate(fotos, start=1):
+                url = foto.get("url_hd") if isinstance(foto, dict) else (foto if isinstance(foto, str) else "")
+                if not url:
+                    continue
+                nombre_archivo = (
+                    foto.get("archivo") if isinstance(foto, dict) and foto.get("archivo")
+                    else f"foto_{f_idx:02d}.webp"
+                )
+                nombre_archivo = limpiar_nombre_carpeta(nombre_archivo)
+                try:
+                    if descargar_imagen(url, destino / nombre_archivo):
+                        fotos_ok += 1
+                        descargadas_item += 1
+                except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                    fotos_err += 1
+                    print(f"   ⚠ [{id_str}] No se pudo bajar {nombre_archivo}: {exc}")
+
+        info_txt = construir_info_txt(pub, titulo, marca, codigo, precio_1, precio_1_venta, fotos)
+        (destino / "info.txt").write_text(info_txt, encoding="utf-8")
+
+        datos_ordenados = {
+            "id": id_str,
+            "codigo": codigo,
+            "marca": marca,
+            "titulo": titulo,
+            "precio_1_dolares": precio_1,
+            "precio_1_venta_usd": precio_1_venta,
+            "precio_2_bolivares": pub.get("precio_2_bolivares"),
+            "precio_2_venta_bs": pub.get("precio_bs_venta"),
+            "carpeta": str(destino),
+            "fotos": fotos,
+        }
+        (destino / "datos.json").write_text(
+            json.dumps(datos_ordenados, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+        print(f"✅ [{idx:03d}/{total:03d}] {destino.name} ({descargadas_item}/{len(fotos)} fotos)")
+
+    print(
+        f"\\n🏁 Finalizado: {carpetas_ok} carpetas creadas, "
+        f"{fotos_ok} fotos descargadas, {fotos_err} errores -> {CARPETA_SALIDA.resolve()}"
+    )
+
+
+def to_json(indent: int = 2) -> str:
+    """Devuelve las publicaciones como JSON UTF-8 sin escapar acentos."""
+    return json.dumps(
+        {"metadata": METADATA, "items": PUBLICATIONS},
+        ensure_ascii=False,
+        indent=indent,
+    )
+
+
+if __name__ == "__main__":
+    sin_fotos = "--sin-fotos" in sys.argv
+    meta_loaded, items_loaded = cargar_fuente(sys.argv[1:])
+    organizar_publicaciones(meta_loaded, items_loaded, descargar_fotos=not sin_fotos)
+`;
+
+  return {
+    pythonCode,
+    count: normalizedItems.length,
+    filename,
+  };
+}
+
 export function buildBrandStats(items: CatalogItem[]): { marca: string; count: number; avgP1: number; lowStock: number }[] {
   const map = new Map<string, { count: number; sumP1: number; lowStock: number }>();
   for (const it of items) {

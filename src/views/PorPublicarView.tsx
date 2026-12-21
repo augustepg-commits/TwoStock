@@ -10,10 +10,17 @@ import {
   FolderOpen,
   Download,
   ImageOff,
+  Terminal,
+  X,
 } from 'lucide-react';
 import type { PublishQueueEntry, PublishStatus } from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
-import { buildMarketplaceCopy, downloadTextFile, formatMoney } from '../utils/catalogUtils';
+import {
+  buildMarketplaceCopy,
+  buildPythonScript,
+  downloadTextFile,
+  formatMoney,
+} from '../utils/catalogUtils';
 
 const ProductPhoto: React.FC<{ url?: string; alt: string }> = ({ url, alt }) => {
   const [failed, setFailed] = useState(false);
@@ -53,6 +60,7 @@ export const PorPublicarView: React.FC = () => {
   const [brandFilter, setBrandFilter] = useState('TODAS');
   const [search, setSearch] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [pyModal, setPyModal] = useState<{ code: string; filename: string; count: number } | null>(null);
 
   const brands = useMemo(
     () => [...new Set(publishQueue.map((q) => q.marca))].sort(),
@@ -121,6 +129,32 @@ export const PorPublicarView: React.FC = () => {
     notify(`JSON exportado (${filtered.length} publicaciones)`, 'success');
   };
 
+  const handleOpenPythonModal = () => {
+    const payload = {
+      fecha_catalogo: filtered[0]?.fecha_catalogo ?? '',
+      factor_venta: settings.factorVenta,
+      marca: brandFilter === 'TODAS' ? 'POR_PUBLICAR' : brandFilter,
+      items: filtered.map((q, idx) => ({
+        id: String(idx + 1).padStart(3, '0'),
+        codigo: q.codigo,
+        marca: q.marca,
+        item: q.item,
+        precio_1_dolares: q.precio_1_dolares,
+        precio_2_bolivares: q.precio_2_bolivares,
+        precio_usd_venta: q.precio_usd_venta,
+        precio_bs_venta: q.precio_bs_venta,
+        carpeta_unificada: q.carpeta_unificada,
+        fotos: q.fotos,
+        estado: q.estado,
+        error: q.error,
+      })),
+    };
+    const { pythonCode, filename, count } = buildPythonScript(payload, {
+      carpeta_destino: settings.carpetaDestinoNombre,
+    });
+    setPyModal({ code: pythonCode, filename, count });
+  };
+
   const handleDownloadFolderManifest = () => {
     const lines = filtered.map((q) => {
       return [
@@ -160,6 +194,15 @@ export const PorPublicarView: React.FC = () => {
           >
             <FolderOpen className="w-3.5 h-3.5 text-[#33C6F4]" />
             <span>Índice carpetas</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenPythonModal}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40"
+          >
+            <Terminal className="w-3.5 h-3.5" />
+            <span>Generar .py</span>
           </button>
           <button
             type="button"
@@ -389,6 +432,65 @@ export const PorPublicarView: React.FC = () => {
               </article>
             );
           })}
+        </div>
+      )}
+
+      {pyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/75 backdrop-blur-[2px]"
+            onClick={() => setPyModal(null)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-4xl max-h-[86vh] bg-[#16181D] border border-[#2F3440] rounded-xl flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-[#282C35] flex items-center justify-between gap-3 bg-[#1B1E24]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="font-mono text-[13px] text-[#F4F6F9] truncate">
+                  {pyModal.filename}
+                </span>
+                <span className="text-[12px] text-[#8E97A6] tabular-nums shrink-0">
+                  ({pyModal.count} publicaciones)
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(pyModal.code, 'py-modal', 'Archivo Python')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-[#D2D7E0] bg-[#111215] border border-[#2C313C] hover:border-[#33C6F4]"
+                >
+                  {copiedKey === 'py-modal' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copiar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadTextFile(pyModal.filename, pyModal.code, 'text/x-python;charset=utf-8');
+                    notify(`Descargado ${pyModal.filename}`, 'success');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+                >
+                  <Download className="w-3.5 h-3.5 stroke-[2.3]" />
+                  <span>Descargar .py</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPyModal(null)}
+                  className="p-1.5 rounded-lg text-[#8E97A6] hover:text-[#F4F6F9]"
+                  aria-label="Cerrar visor Python"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <pre className="p-4 text-[12px] font-mono text-[#C8D0DC] overflow-auto bg-[#111215] leading-relaxed flex-1">
+              {pyModal.code}
+            </pre>
+          </div>
         </div>
       )}
     </div>

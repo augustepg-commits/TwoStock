@@ -4,6 +4,7 @@ import {
   Download,
   FileJson2,
   FileCode2,
+  Terminal,
   FolderPlus,
   Copy,
   X,
@@ -19,6 +20,7 @@ import {
   buildExportFilename,
   buildExportJson,
   buildMarketplaceCopy,
+  buildPythonScript,
   buildScraperFilename,
   buildScraperScript,
   calcSalePrice,
@@ -147,6 +149,29 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
     }
   };
 
+  const handleExportPython = async () => {
+    const items = getSelectedItems();
+    const labelMarca = brandFilter === 'TODAS' ? 'TODAS' : brandFilter;
+    const json = buildExportJson(items, {
+      fecha_catalogo: activeSnapshot.fecha_catalogo,
+      factor_venta: settings.factorVenta,
+      marca: labelMarca,
+      photosByCodigo,
+    });
+    const { pythonCode, filename, count } = buildPythonScript(json, {
+      fecha_catalogo: activeSnapshot.fecha_catalogo,
+      factor_venta: settings.factorVenta,
+      marca: labelMarca,
+    });
+    downloadTextFile(filename, pythonCode, 'text/x-python;charset=utf-8');
+    try {
+      await navigator.clipboard.writeText(pythonCode);
+      notify(`Archivo .py descargado y copiado (${count} ítems) — ${filename}`, 'success');
+    } catch {
+      notify(`Archivo .py descargado (${count} ítems) — ${filename}`, 'success');
+    }
+  };
+
   const handleExportCsv = () => {
     const items = getSelectedItems();
     const filename = `catalogo_${brandFilter === 'TODAS' ? 'TODAS' : brandFilter}.csv`;
@@ -269,6 +294,14 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
             >
               <FileJson2 className="w-3.5 h-3.5 text-[#33C6F4]" />
               <span>JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportPython()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20"
+            >
+              <Terminal className="w-3.5 h-3.5" />
+              <span>.py</span>
             </button>
             <button
               type="button"

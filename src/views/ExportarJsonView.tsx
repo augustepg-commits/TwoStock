@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   FileJson2,
   FileCode2,
+  Terminal,
   Copy,
   Check,
   Download,
@@ -14,6 +15,8 @@ import { useCatalog } from '../context/CatalogContext';
 import {
   buildExportFilename,
   buildExportJson,
+  buildPythonFilename,
+  buildPythonScript,
   buildScraperFilename,
   buildScraperScript,
   compareCatalogs,
@@ -26,7 +29,7 @@ interface ExportarJsonViewProps {
 }
 
 type ExportScope = 'todos' | 'nuevos' | 'cambios' | 'con_fotos';
-type OutputTab = 'script' | 'json';
+type OutputTab = 'script' | 'json' | 'python';
 
 export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }) => {
   const {
@@ -105,7 +108,23 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
 
   const jsonString = useMemo(() => JSON.stringify(exportPayload, null, 2), [exportPayload]);
 
-  const activeContent = outputTab === 'script' ? scriptString : jsonString;
+  const pythonPayload = useMemo(() => {
+    return buildPythonScript(exportPayload, {
+      fecha_catalogo: selectedSnap.fecha_catalogo,
+      factor_venta: factor,
+      marca,
+      carpeta_destino: settings.carpetaDestinoNombre,
+    });
+  }, [exportPayload, selectedSnap.fecha_catalogo, factor, marca, settings.carpetaDestinoNombre]);
+
+  const pythonString = pythonPayload.pythonCode;
+
+  const activeContent =
+    outputTab === 'script'
+      ? scriptString
+      : outputTab === 'python'
+      ? pythonString
+      : jsonString;
   const previewString = useMemo(() => {
     if (activeContent.length <= 20000) return activeContent;
     return `${activeContent.slice(0, 20000)}\n\n... (vista previa truncada; al copiar o descargar se incluyen los ${itemsToExport.length} repuestos completos)`;
@@ -113,16 +132,25 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
 
   const jsonFilename = buildExportFilename(marca, scope === 'todos' ? '' : scope);
   const scriptFilename = buildScraperFilename(marca, scope === 'todos' ? '' : scope);
-  const activeFilename = outputTab === 'script' ? scriptFilename : jsonFilename;
+  const pythonFilename = buildPythonFilename(marca, scope === 'todos' ? '' : scope);
+  const activeFilename =
+    outputTab === 'script'
+      ? scriptFilename
+      : outputTab === 'python'
+      ? pythonFilename
+      : jsonFilename;
 
   const handleCopy = async (tab: OutputTab = outputTab) => {
-    const content = tab === 'script' ? scriptString : jsonString;
+    const content =
+      tab === 'script' ? scriptString : tab === 'python' ? pythonString : jsonString;
     try {
       await navigator.clipboard.writeText(content);
       setCopiedKey(tab);
       notify(
         tab === 'script'
           ? `Script JS copiado (${itemsToExport.length} ítems) — pégalo en la consola de Mercado Libre`
+          : tab === 'python'
+          ? `Código Python copiado (${itemsToExport.length} publicaciones)`
           : 'JSON copiado al portapapeles',
         'success'
       );
@@ -140,6 +168,16 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
   const handleDownloadScript = () => {
     downloadTextFile(scriptFilename, scriptString, 'text/javascript;charset=utf-8');
     notify(`Descargado ${scriptFilename} (${itemsToExport.length} repuestos)`, 'success');
+  };
+
+  const handleDownloadPython = () => {
+    downloadTextFile(pythonFilename, pythonString, 'text/x-python;charset=utf-8');
+    notify(`Descargado ${pythonFilename} (${pythonPayload.count} publicaciones)`, 'success');
+  };
+
+  const handleGeneratePython = () => {
+    setOutputTab('python');
+    notify(`Archivo Python listo (${pythonPayload.count} publicaciones) — ${pythonFilename}`, 'success');
   };
 
   const handleSendToQueue = () => {
@@ -302,12 +340,12 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
                 <span>{copiedKey === 'script' ? 'Script JS copiado' : 'Copiar script JS'}</span>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   disabled={itemsToExport.length === 0}
                   onClick={handleDownloadScript}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-[12px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
                 >
                   <Download className="w-3.5 h-3.5 text-[#33C6F4]" />
                   <span>Bajar .js</span>
@@ -316,12 +354,31 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
                   type="button"
                   disabled={itemsToExport.length === 0}
                   onClick={handleDownloadJson}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-[12px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
                 >
                   <FileJson2 className="w-3.5 h-3.5 text-[#33C6F4]" />
                   <span>Bajar .json</span>
                 </button>
+                <button
+                  type="button"
+                  disabled={itemsToExport.length === 0}
+                  onClick={handleDownloadPython}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-[12px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Bajar .py</span>
+                </button>
               </div>
+
+              <button
+                type="button"
+                disabled={itemsToExport.length === 0}
+                onClick={handleGeneratePython}
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40"
+              >
+                <Terminal className="w-3.5 h-3.5" />
+                <span>Generar .py</span>
+              </button>
 
               <button
                 type="button"
@@ -405,12 +462,35 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
                 <FileJson2 className="w-3.5 h-3.5 text-[#33C6F4]" />
                 <span>JSON</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setOutputTab('python')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors ${
+                  outputTab === 'python'
+                    ? 'bg-[#22262E] text-[#F4F6F9]'
+                    : 'text-[#8E97A6] hover:text-[#F4F6F9]'
+                }`}
+              >
+                <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Python (.py)</span>
+              </button>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               <span className="text-[11.5px] font-mono text-[#8E97A6] tabular-nums hidden sm:inline">
                 {activeFilename} · {itemsToExport.length} ítems
               </span>
+              {outputTab === 'python' && (
+                <button
+                  type="button"
+                  disabled={itemsToExport.length === 0}
+                  onClick={handleDownloadPython}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Descargar .py</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={itemsToExport.length === 0}
@@ -432,6 +512,14 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
               Abre <span className="font-mono text-[#D2D7E0]">mercadolibre.com.ve</span>, pulsa{' '}
               <span className="font-mono text-[#D2D7E0]">F12 → Consola</span>, pega el script y presiona Enter. Al finalizar descargará{' '}
               <span className="font-mono text-[#33C6F4]">catalogo_{marca}.json</span>.
+            </div>
+          )}
+
+          {outputTab === 'python' && (
+            <div className="px-4 py-2.5 bg-[#111215] border-b border-[#232730] text-[12px] text-[#98A1B0]">
+              Paso 4: crea <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/&lt;MARCA&gt;/&lt;carpeta - $precio1&gt;/</span> con las fotos descargadas,{' '}
+              <span className="font-mono text-[#D2D7E0]">info.txt</span> y <span className="font-mono text-[#D2D7E0]">datos.json</span>. Ejecuta{' '}
+              <span className="font-mono text-emerald-400">python {pythonFilename} catalogo_{marca}.json</span>.
             </div>
           )}
 
