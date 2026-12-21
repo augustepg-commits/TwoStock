@@ -1707,7 +1707,27 @@ def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000
     while time.time() < fin:
         primer_deshabilitado = None
 
-        # 1) Búsqueda directa por aria-label exacto
+        # 1) Búsqueda nativa Playwright por rol + nombre exacto (más rápida y sin límite de 100)
+        for txt in textos_objetivo:
+            patron_exacto = re.compile(rf"^\\s*{re.escape(txt)}\\s*$", re.IGNORECASE)
+            loc_rol = page.get_by_role("button", name=patron_exacto)
+            try:
+                total_rol = min(loc_rol.count(), 20)
+            except Exception:
+                total_rol = 0
+            for i in range(total_rol):
+                el = loc_rol.nth(i)
+                try:
+                    if not el.is_visible():
+                        continue
+                    if not boton_esta_deshabilitado(el):
+                        return el
+                    if primer_deshabilitado is None:
+                        primer_deshabilitado = el
+                except Exception:
+                    continue
+
+        # 2) Búsqueda directa por aria-label exacto
         for txt in textos_objetivo:
             for sel in (
                 f'div[role="button"][aria-label="{txt}"]',
@@ -1717,7 +1737,7 @@ def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000
             ):
                 loc = page.locator(sel)
                 try:
-                    total = min(loc.count(), 10)
+                    total = min(loc.count(), 20)
                 except Exception:
                     continue
                 for i in range(total):
@@ -1725,37 +1745,31 @@ def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000
                     try:
                         if not el.is_visible():
                             continue
-                        deshab = (el.get_attribute("aria-disabled") or "").lower() == "true" or bool(
-                            el.is_disabled() if el.evaluate("e => e.tagName === 'BUTTON'") else False
-                        )
-                        if not deshab:
+                        if not boton_esta_deshabilitado(el):
                             return el
                         if primer_deshabilitado is None:
                             primer_deshabilitado = el
                     except Exception:
                         continue
 
-        # 2) Búsqueda por texto exacto normalizado en botones visibles
+        # 3) Búsqueda por texto exacto normalizado en botones visibles (escanea de abajo hacia arriba)
         for sel in ('div[role="button"]', 'button', 'a[role="button"]'):
             loc = page.locator(sel)
             try:
-                total = min(loc.count(), 100)
+                total = min(loc.count(), 400)
             except Exception:
                 continue
-            for i in range(total):
+            for i in range(total - 1, -1, -1):
                 el = loc.nth(i)
                 try:
                     if not el.is_visible():
                         continue
-                    txt = (el.inner_text(timeout=400) or "").strip()
+                    txt = (el.inner_text(timeout=300) or "").strip()
                     if not txt or len(txt) > 35:
                         continue
                     if normalizar_texto(txt) not in objetivos_norm:
                         continue
-                    deshab = (el.get_attribute("aria-disabled") or "").lower() == "true" or bool(
-                        el.is_disabled() if el.evaluate("e => e.tagName === 'BUTTON'") else False
-                    )
-                    if not deshab:
+                    if not boton_esta_deshabilitado(el):
                         return el
                     if primer_deshabilitado is None:
                         primer_deshabilitado = el
@@ -1763,7 +1777,6 @@ def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000
                     continue
 
         if primer_deshabilitado is not None:
-            # Sigue esperando un poco por si Facebook termina de habilitarlo
             time.sleep(0.5)
             continue
         time.sleep(0.35)
@@ -1772,15 +1785,15 @@ def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000
     for sel in ('div[role="button"]', 'button', 'a[role="button"]'):
         loc = page.locator(sel)
         try:
-            total = min(loc.count(), 100)
+            total = min(loc.count(), 400)
         except Exception:
             continue
-        for i in range(total):
+        for i in range(total - 1, -1, -1):
             el = loc.nth(i)
             try:
                 if not el.is_visible():
                     continue
-                txt = (el.inner_text(timeout=400) or "").strip()
+                txt = (el.inner_text(timeout=300) or "").strip()
                 aria = (el.get_attribute("aria-label") or "").strip()
                 if normalizar_texto(txt) in objetivos_norm or normalizar_texto(aria) in objetivos_norm:
                     return el
@@ -1812,7 +1825,7 @@ def avanzar_con_siguiente(page) -> bool:
         btn_sig = buscar_boton_accion(page, ["Siguiente", "Next"], timeout_ms=5000)
         if not btn_sig:
             if paso == 0:
-                print("   ℹ No se encontró el botón 'Siguiente' (puede que ya estés en el paso de Publicar).")
+                print("   ℹ No se encontró el botón 'Siguiente' (puede que ya estés en el paso de Publicar o que falte completar un campo).")
             break
 
         try:
@@ -2071,6 +2084,7 @@ def main() -> None:
     ]
     tanda = pendientes[:limite]
 
+    print("🚀 TwoStock Paso 5 v2.5 (sandbox activo · ventana maximizada)")
     print(f"📂 Origen: {base.resolve()}")
     print(f"📋 Carpetas detectadas: {len(todos)} | Pendientes: {len(pendientes)} | Esta tanda: {len(tanda)}")
     print(f"⚙ Modo: {'AUTO-PUBLICAR' if auto_publicar else 'REVISAR ANTES DE PUBLICAR'} | Precio: {MODO_PRECIO}")
@@ -2108,30 +2122,38 @@ def main() -> None:
         base_kwargs = {
             "user_data_dir": str(PERFIL_CHROME.resolve()),
             "headless": False,
-            "viewport": {"width": 1366, "height": 900},
-            "args": ["--disable-blink-features=AutomationControlled"],
+            "viewport": None,
+            "args": ["--disable-blink-features=AutomationControlled", "--start-maximized"],
             "locale": "es-VE",
         }
-        sandbox_kwargs = {
+        sandbox_clean = {
             **base_kwargs,
             "chromium_sandbox": True,
             "ignore_default_args": ["--enable-automation", "--no-sandbox"],
         }
+        sandbox_only = {
+            **base_kwargs,
+            "chromium_sandbox": True,
+        }
         intentos = [
-            {"channel": "chrome", **sandbox_kwargs},
-            sandbox_kwargs,
+            ("chrome (sandbox=True, sin flags de aviso)", {"channel": "chrome", **sandbox_clean}),
+            ("chromium (sandbox=True, sin flags de aviso)", sandbox_clean),
+            ("chrome (sandbox=True)", {"channel": "chrome", **sandbox_only}),
+            ("chromium (sandbox=True)", sandbox_only),
         ]
         if sys.platform == "linux":
             intentos.extend([
-                {"channel": "chrome", **base_kwargs},
-                base_kwargs,
+                ("chrome (fallback linux)", {"channel": "chrome", **base_kwargs}),
+                ("chromium (fallback linux)", base_kwargs),
             ])
 
         context = None
         ultimo_error = None
-        for opts in intentos:
+        modo_iniciado = ""
+        for etiqueta, opts in intentos:
             try:
                 context = p.chromium.launch_persistent_context(**opts)
+                modo_iniciado = etiqueta
                 break
             except Exception as exc_nav:
                 ultimo_error = exc_nav
@@ -2144,6 +2166,8 @@ def main() -> None:
                 f"   Detalle técnico: {ultimo_error}"
             )
             sys.exit(1)
+
+        print(f"🌐 Navegador iniciado: {modo_iniciado}")
 
         page = context.pages[0] if context.pages else context.new_page()
         try:
