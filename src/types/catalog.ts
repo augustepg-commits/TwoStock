@@ -1,11 +1,13 @@
 export type NavSection =
   | 'resumen'
+  | 'flujo'
   | 'cargar_pdf'
   | 'catalogo'
   | 'comparador'
   | 'exportar_json'
   | 'por_publicar'
-  | 'ajustes';
+  | 'ajustes'
+  | 'guia';
 
 export type ExportOutputTab = 'script' | 'json' | 'python' | 'fb';
 

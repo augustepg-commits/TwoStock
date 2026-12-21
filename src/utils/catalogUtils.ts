@@ -269,7 +269,7 @@ export function buildExportJson(
 export function buildExportFilename(marca: string, suffix = ''): string {
   const cleanMarca = normalizeToken(marca || 'TODAS') || 'TODAS';
   const cleanSuffix = suffix ? `_${normalizeToken(suffix)}` : '';
-  return `catalogo_${cleanMarca}${cleanSuffix}.json`;
+  return `paso3_catalogo_${cleanMarca}${cleanSuffix}.json`;
 }
 
 export function downloadTextFile(filename: string, content: string, mime = 'application/json;charset=utf-8'): void {
@@ -341,7 +341,7 @@ export function buildMarketplaceCopy(entry: Pick<PublishQueueEntry, 'item' | 'ma
 export function buildScraperFilename(marca: string, suffix = ''): string {
   const cleanMarca = normalizeToken(marca || 'TODAS') || 'TODAS';
   const cleanSuffix = suffix ? `_${normalizeToken(suffix)}` : '';
-  return `scraper_${cleanMarca}${cleanSuffix}.js`;
+  return `paso3_scraper_${cleanMarca}${cleanSuffix}.js`;
 }
 
 /**
@@ -457,7 +457,7 @@ export function buildScraperScript(
       marca,
       catalogo
     }, null, 2)], { type: "application/json" });
-    const outFile = \`catalogo_\${slug(marca) || "TODAS"}.json\`;
+    const outFile = \`paso3_catalogo_\${slug(marca) || "TODAS"}.json\`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = outFile;
@@ -471,7 +471,7 @@ export function buildScraperScript(
 export function buildPythonFilename(marca: string, suffix = ''): string {
   const cleanMarca = normalizeToken(marca || 'PUBLICATIONS') || 'PUBLICATIONS';
   const cleanSuffix = suffix ? `_${normalizeToken(suffix)}` : '';
-  return `organizar_${cleanMarca.toLowerCase()}${cleanSuffix.toLowerCase()}.py`;
+  return `paso4_organizar_${cleanMarca.toLowerCase()}${cleanSuffix.toLowerCase()}.py`;
 }
 
 /**
@@ -623,7 +623,8 @@ export function buildPythonScript(
   };
 
   const marcaSlug = normalizeToken(marca) || 'MARCA';
-  const expectedJsonName = `catalogo_${marcaSlug}.json`;
+  const expectedJsonName = `paso3_catalogo_${marcaSlug}.json`;
+  const legacyJsonName = `catalogo_${marcaSlug}.json`;
   const filename = options?.filename?.trim() || buildPythonFilename(marca);
 
   const pythonCode = `# -*- coding: utf-8 -*-
@@ -639,8 +640,8 @@ Uso:
   1) Con el JSON descargado por el script JS de Mercado Libre:
        python ${filename} ${expectedJsonName}
 
-  2) Sin argumentos: busca primero "${expectedJsonName}", luego "publicaciones_por_publicar.json",
-     o usa los datos integrados en PUBLICATIONS.
+  2) Sin argumentos: busca primero "${expectedJsonName}", luego "${legacyJsonName}"
+     o "paso3_publicaciones_por_publicar.json", y si no existen usa PUBLICATIONS.
 
   3) Solo crear carpetas y archivos de texto (sin descargar fotos):
        python ${filename} --sin-fotos
@@ -657,6 +658,7 @@ from pathlib import Path
 
 CARPETA_SALIDA = Path(${escapePythonString(carpetaDestino)})
 JSON_ESPERADO = ${escapePythonString(expectedJsonName)}
+JSON_LEGACY = ${escapePythonString(legacyJsonName)}
 NOTA_PUBLICACION = ${escapePythonString(notaPublicacion)}
 TIMEOUT_SEGUNDOS = 20
 PAUSA_FOTOS_SEG = 0.15
@@ -716,10 +718,15 @@ def cargar_fuente(args: list[str]) -> tuple[dict, list[dict]]:
         print(f"📂 Leyendo JSON indicado: {ruta_json}")
         raw = json.loads(ruta_json.read_text(encoding="utf-8"))
     elif not json_arg:
-        prioridad = [Path(JSON_ESPERADO), Path("publicaciones_por_publicar.json")]
+        prioridad = [
+            Path(JSON_ESPERADO),
+            Path(JSON_LEGACY),
+            Path("paso3_publicaciones_por_publicar.json"),
+            Path("publicaciones_por_publicar.json"),
+        ]
         elegido = next((p for p in prioridad if p.is_file()), None)
         if not elegido:
-            candidatos = sorted(Path(".").glob("catalogo_*.json"))
+            candidatos = sorted(Path(".").glob("paso3_catalogo_*.json")) or sorted(Path(".").glob("catalogo_*.json"))
             elegido = candidatos[0] if len(candidatos) == 1 else None
         if elegido:
             print(f"📂 Detectado automáticamente: {elegido}")
@@ -917,7 +924,7 @@ export interface FacebookPublishOptions {
 export function buildFacebookScriptFilename(marca: string, suffix = ''): string {
   const cleanMarca = normalizeToken(marca || 'TODAS') || 'TODAS';
   const cleanSuffix = suffix ? `_${normalizeToken(suffix)}` : '';
-  return `publicar_fb_${cleanMarca.toLowerCase()}${cleanSuffix.toLowerCase()}.py`;
+  return `paso5_publicar_fb_${cleanMarca.toLowerCase()}${cleanSuffix.toLowerCase()}.py`;
 }
 
 /**
@@ -1188,7 +1195,7 @@ def descubrir_carpetas(base: Path, filtro_marca: str) -> list[dict]:
     if not base.is_dir():
         raise FileNotFoundError(
             f"No existe la carpeta de origen: {base.resolve()}. "
-            "Ejecuta primero el script del Paso 4 (organizar_*.py)."
+            "Ejecuta primero el script del Paso 4 (paso4_organizar_*.py)."
         )
 
     candidatas: set[Path] = set()

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import {
   LayoutGrid,
+  ListChecks,
   FileUp,
   Package,
   GitCompareArrows,
   FileJson2,
   FolderKanban,
   Settings,
+  BookOpen,
   Menu,
   X,
 } from 'lucide-react';
@@ -22,22 +24,26 @@ interface AppShellProps {
 
 const SECTION_META: Record<NavSection, { label: string; title: string }> = {
   resumen: { label: 'Resumen', title: 'Resumen de Catálogo' },
+  flujo: { label: 'Paso a paso', title: 'Asistente Paso a Paso' },
   cargar_pdf: { label: 'Cargar PDF', title: 'Importar Lista de Precios PDF' },
   catalogo: { label: 'Catálogo', title: 'Repuestos y Doble Precio' },
   comparador: { label: 'Comparador', title: 'Comparar Listas de Precios' },
   exportar_json: { label: 'JS / .py / FB', title: 'Scripts: Mercado Libre, Carpetas y FB Marketplace' },
   por_publicar: { label: 'Por publicar', title: 'Publicaciones por Publicar' },
   ajustes: { label: 'Ajustes', title: 'Fórmula y Listas Guardadas' },
+  guia: { label: 'Guía fácil', title: 'Guía Fácil de Uso' },
 };
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'resumen', label: 'Resumen', icon: LayoutGrid },
+  { id: 'flujo', label: 'Paso a paso', icon: ListChecks },
   { id: 'cargar_pdf', label: 'Cargar PDF', icon: FileUp },
   { id: 'catalogo', label: 'Catálogo', icon: Package },
   { id: 'comparador', label: 'Comparador', icon: GitCompareArrows },
   { id: 'exportar_json', label: 'JS / .py / FB', icon: FileJson2 },
   { id: 'por_publicar', label: 'Por publicar', icon: FolderKanban },
   { id: 'ajustes', label: 'Ajustes', icon: Settings },
+  { id: 'guia', label: 'Guía fácil', icon: BookOpen },
 ];
 
 export const AppShell: React.FC<AppShellProps> = ({ activeSection, onNavigate, children }) => {
@@ -194,11 +200,11 @@ export const AppShell: React.FC<AppShellProps> = ({ activeSection, onNavigate, c
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => handleSelect('exportar_json')}
+              onClick={() => handleSelect('flujo')}
               className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] hover:text-[#F4F6F9] transition-colors whitespace-nowrap shrink-0"
             >
-              <FileJson2 className="w-3.5 h-3.5 text-[#33C6F4]" />
-              <span>JS / .py / FB</span>
+              <ListChecks className="w-3.5 h-3.5 text-[#33C6F4]" />
+              <span>Paso a paso</span>
             </button>
             <button
               type="button"

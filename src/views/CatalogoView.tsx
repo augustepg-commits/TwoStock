@@ -20,6 +20,7 @@ import {
   buildExportFilename,
   buildExportJson,
   buildMarketplaceCopy,
+  buildPythonFilename,
   buildPythonScript,
   buildScraperFilename,
   buildScraperScript,
@@ -164,9 +165,7 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
       marca: labelMarca,
       carpeta_destino: settings.carpetaDestinoNombre,
       nota_publicacion: settings.notaPublicacion,
-      filename: selectedCodes.size > 0
-        ? `organizar_${labelMarca.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_seleccion.py`
-        : undefined,
+      filename: buildPythonFilename(labelMarca, selectedCodes.size > 0 ? 'seleccion' : ''),
     });
     downloadTextFile(filename, pythonCode, 'text/x-python;charset=utf-8');
     try {
@@ -179,9 +178,10 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
 
   const handleExportCsv = () => {
     const items = getSelectedItems();
-    const filename = `catalogo_${brandFilter === 'TODAS' ? 'TODAS' : brandFilter}.csv`;
+    const cleanMarca = (brandFilter === 'TODAS' ? 'TODAS' : brandFilter).replace(/[^A-Za-z0-9]+/g, '_');
+    const filename = `paso2_catalogo_${cleanMarca}.csv`;
     exportItemsToCsv(items, settings.factorVenta, activeSnapshot.fecha_catalogo, filename);
-    notify(`CSV exportado (${items.length} repuestos)`, 'success');
+    notify(`CSV exportado (${items.length} repuestos) — ${filename}`, 'success');
   };
 
   const handleSendToQueue = () => {

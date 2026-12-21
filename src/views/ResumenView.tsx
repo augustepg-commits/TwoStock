@@ -27,12 +27,13 @@ interface ResumenViewProps {
   onNavigate: (section: NavSection) => void;
   onSelectBrandInCatalog: (marca: string) => void;
   onOpenExportTab: (tab: ExportOutputTab) => void;
+  onOpenWizardStep: (step: number) => void;
 }
 
 export const ResumenView: React.FC<ResumenViewProps> = ({
   onNavigate,
   onSelectBrandInCatalog,
-  onOpenExportTab,
+  onOpenWizardStep,
 }) => {
   const { activeSnapshot, previousSnapshot, snapshots, publishQueue, settings, setActiveSnapshotId } = useCatalog();
 
@@ -74,11 +75,11 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('cargar_pdf')}
+            onClick={() => onOpenWizardStep(1)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 transition-opacity"
           >
             <FileUp className="w-4 h-4 stroke-[2.2]" />
-            <span>Cargar nuevo PDF</span>
+            <span>Iniciar paso a paso</span>
           </button>
         </div>
       </div>
@@ -86,11 +87,11 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
       {/* 5-Step Workflow */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {[
-          { step: '1', title: 'Cargar PDF', desc: 'Sube la lista del proveedor', onClick: () => onNavigate('cargar_pdf') },
-          { step: '2', title: 'Extraer datos', desc: `${activeSnapshot.totalItems} ítems · ${activeSnapshot.marcas.length} marcas`, onClick: () => onNavigate('catalogo') },
-          { step: '3', title: 'Script JS (ML)', desc: 'Saca 3 fotos en un JSON', onClick: () => onOpenExportTab('script') },
-          { step: '4', title: 'Python carpetas', desc: 'Ordena fotos, título y precio 1', onClick: () => onOpenExportTab('python') },
-          { step: '5', title: 'Publicar en FB', desc: 'Automatiza FB Marketplace', highlight: true, onClick: () => onOpenExportTab('fb') },
+          { step: '1', title: 'Cargar PDF', desc: 'Sube la lista del proveedor', onClick: () => onOpenWizardStep(1) },
+          { step: '2', title: 'Extraer datos', desc: `${activeSnapshot.totalItems} ítems · ${activeSnapshot.marcas.length} marcas`, onClick: () => onOpenWizardStep(2) },
+          { step: '3', title: 'Script JS (ML)', desc: 'Saca 3 fotos en un JSON', onClick: () => onOpenWizardStep(3) },
+          { step: '4', title: 'Python carpetas', desc: 'Ordena fotos, título y precio 1', onClick: () => onOpenWizardStep(4) },
+          { step: '5', title: 'Publicar en FB', desc: 'Automatiza FB Marketplace', highlight: true, onClick: () => onOpenWizardStep(5) },
         ].map((item) => (
           <button
             key={item.step}

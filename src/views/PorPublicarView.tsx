@@ -134,8 +134,8 @@ export const PorPublicarView: React.FC = () => {
         error: q.error,
       })),
     };
-    downloadTextFile('publicaciones_por_publicar.json', JSON.stringify(payload, null, 2));
-    notify(`JSON exportado (${filtered.length} publicaciones)`, 'success');
+    downloadTextFile('paso3_publicaciones_por_publicar.json', JSON.stringify(payload, null, 2));
+    notify(`JSON exportado (${filtered.length} publicaciones) — paso3_publicaciones_por_publicar.json`, 'success');
   };
 
   const handleOpenPythonModal = () => {
@@ -189,11 +189,11 @@ export const PorPublicarView: React.FC = () => {
       ].join('\n');
     });
     downloadTextFile(
-      'carpeta_publicaciones_por_publicar.txt',
+      'paso4_indice_carpetas.txt',
       lines.join('\n'),
       'text/plain;charset=utf-8'
     );
-    notify('Índice de carpetas descargado (.txt)', 'success');
+    notify('Índice de carpetas descargado (paso4_indice_carpetas.txt)', 'success');
   };
 
   return (
