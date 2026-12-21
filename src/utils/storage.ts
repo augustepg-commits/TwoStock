@@ -1,4 +1,9 @@
-import type { AppSettings, CatalogSnapshot, PublishQueueEntry } from '../types/catalog';
+import type {
+  AppSettings,
+  CatalogSnapshot,
+  LastPublishedMarker,
+  PublishQueueEntry,
+} from '../types/catalog';
 
 const DB_NAME = 'twostock_repuestos_db';
 const DB_VERSION = 1;
@@ -11,6 +16,8 @@ export interface PersistedPayload {
   publishQueue: PublishQueueEntry[];
   settings: AppSettings;
   activeSnapshotId: string;
+  publishedCodes: string[];
+  lastPublished: LastPublishedMarker | null;
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -77,6 +84,8 @@ export async function loadPersistedState(): Promise<Partial<PersistedPayload> | 
       publishQueue: publishQueue.sort((a, b) => b.agregadoEn.localeCompare(a.agregadoEn)),
       settings: meta.get('settings') as AppSettings | undefined,
       activeSnapshotId: meta.get('activeSnapshotId') as string | undefined,
+      publishedCodes: (meta.get('publishedCodes') as string[] | undefined) ?? [],
+      lastPublished: (meta.get('lastPublished') as LastPublishedMarker | null | undefined) ?? null,
     };
   } catch {
     return null;
@@ -103,12 +112,19 @@ export async function savePublishQueue(queue: PublishQueueEntry[]): Promise<void
   }
 }
 
-export async function saveMeta(settings: AppSettings, activeSnapshotId: string): Promise<void> {
+export async function saveMeta(
+  settings: AppSettings,
+  activeSnapshotId: string,
+  publishedCodes: string[] = [],
+  lastPublished: LastPublishedMarker | null = null
+): Promise<void> {
   try {
     const db = await openDb();
     await replaceStore(db, STORE_META, [
       { key: 'settings', value: settings },
       { key: 'activeSnapshotId', value: activeSnapshotId },
+      { key: 'publishedCodes', value: publishedCodes },
+      { key: 'lastPublished', value: lastPublished },
     ]);
     db.close();
   } catch {

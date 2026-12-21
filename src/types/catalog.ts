@@ -128,6 +128,13 @@ export interface AppSettings {
   carpetaDestinoNombre: string;
 }
 
+export interface LastPublishedMarker {
+  codigo: string;
+  marca: string;
+  item: string;
+  fecha: string;
+}
+
 export interface ToastItem {
   id: string;
   message: string;

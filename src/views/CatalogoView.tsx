@@ -10,6 +10,8 @@ import {
   X,
   ExternalLink,
   Check,
+  CheckCircle2,
+  Circle,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -46,11 +48,17 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
     settings,
     updateSettings,
     photosByCodigo,
+    publishedCodes,
+    isItemPublished,
+    toggleItemPublished,
+    setItemsPublished,
+    setBrandPublished,
     sendItemsToQueue,
     notify,
   } = useCatalog();
 
   const [brandFilter, setBrandFilter] = useState<string>(initialBrand || 'TODAS');
+  const [publishFilter, setPublishFilter] = useState<'todos' | 'pendientes' | 'publicados'>('todos');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selectedCodes, setSelectedCodes] = useState<Set<string>>(new Set());
@@ -73,7 +81,22 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
     return map;
   }, [activeSnapshot.items]);
 
-  const filtered = useMemo(() => {
+  const brandPublishedCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const it of activeSnapshot.items) {
+      if (publishedCodes.has(it.codigo.trim().toUpperCase())) {
+        map.set(it.marca, (map.get(it.marca) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [activeSnapshot.items, publishedCodes]);
+
+  const currentBrandAllDone =
+    brandFilter !== 'TODAS' &&
+    (brandCounts.get(brandFilter) ?? 0) > 0 &&
+    (brandPublishedCounts.get(brandFilter) ?? 0) >= (brandCounts.get(brandFilter) ?? 0);
+
+  const scopeItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activeSnapshot.items.filter((it) => {
       if (brandFilter !== 'TODAS' && it.marca !== brandFilter) return false;
@@ -86,6 +109,19 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
       );
     });
   }, [activeSnapshot.items, brandFilter, search]);
+
+  const filtered = useMemo(() => {
+    if (publishFilter === 'todos') return scopeItems;
+    return scopeItems.filter((it) => {
+      const done = publishedCodes.has(it.codigo.trim().toUpperCase());
+      return publishFilter === 'publicados' ? done : !done;
+    });
+  }, [scopeItems, publishFilter, publishedCodes]);
+
+  const scopePublishedCount = useMemo(
+    () => scopeItems.filter((it) => publishedCodes.has(it.codigo.trim().toUpperCase())).length,
+    [scopeItems, publishedCodes]
+  );
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -272,6 +308,21 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {selectedCodes.size > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const items = getSelectedItems();
+                  const count = setItemsPublished(items, true);
+                  notify(`${count} repuesto(s) marcados como publicados`, 'success');
+                  setSelectedCodes(new Set());
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Marcar publicados ({selectedCodes.size})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleSendToQueue}
@@ -319,6 +370,62 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
           </div>
         </div>
 
+        {/* Publish status filter + single-brand quick toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#232730]">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'todos' as const, label: `Todos (${scopeItems.length})` },
+              { id: 'pendientes' as const, label: `Sin publicar (${scopeItems.length - scopePublishedCount})` },
+              { id: 'publicados' as const, label: `Publicados (${scopePublishedCount})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setPublishFilter(tab.id);
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-medium border transition-colors tabular-nums ${
+                  publishFilter === tab.id
+                    ? tab.id === 'publicados'
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-[#22262E] border-[#33C6F4] text-[#F4F6F9]'
+                    : 'bg-[#111215] border-[#282C35] text-[#98A1B0] hover:text-[#F4F6F9]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {brandFilter !== 'TODAS' && (
+            <button
+              type="button"
+              onClick={() => {
+                const count = setBrandPublished(brandFilter, !currentBrandAllDone);
+                notify(
+                  !currentBrandAllDone
+                    ? `${brandFilter} marcada completa (${count} repuestos)`
+                    : `${brandFilter} desmarcada`,
+                  !currentBrandAllDone ? 'success' : 'info'
+                );
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium border transition-colors ${
+                currentBrandAllDone
+                  ? 'bg-[#1B1E24] border-[#2C313C] text-[#98A1B0] hover:text-[#F4F6F9]'
+                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>
+                {currentBrandAllDone
+                  ? `Desmarcar ${brandFilter}`
+                  : `Marcar toda ${brandFilter} como publicada`}
+              </span>
+            </button>
+          )}
+        </div>
+
         {/* Brand tabs */}
         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#232730]">
           <button
@@ -335,23 +442,33 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
           >
             Todas ({activeSnapshot.totalItems})
           </button>
-          {activeSnapshot.marcas.map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => {
-                setBrandFilter(m);
-                setPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors tabular-nums ${
-                brandFilter === m
-                  ? 'bg-[#22262E] border-[#33C6F4] text-[#F4F6F9]'
-                  : 'bg-[#111215] border-[#282C35] text-[#98A1B0] hover:text-[#F4F6F9]'
-              }`}
-            >
-              {m} ({brandCounts.get(m) ?? 0})
-            </button>
-          ))}
+          {activeSnapshot.marcas.map((m) => {
+            const total = brandCounts.get(m) ?? 0;
+            const done = brandPublishedCounts.get(m) ?? 0;
+            const isComplete = total > 0 && done >= total;
+            return (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setBrandFilter(m);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors tabular-nums inline-flex items-center gap-1.5 ${
+                  brandFilter === m
+                    ? 'bg-[#22262E] border-[#33C6F4] text-[#F4F6F9]'
+                    : isComplete
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300 hover:border-emerald-400'
+                      : 'bg-[#111215] border-[#282C35] text-[#98A1B0] hover:text-[#F4F6F9]'
+                }`}
+              >
+                {isComplete && <CheckCircle2 className="w-3 h-3 text-emerald-400" />}
+                <span>
+                  {m} ({done > 0 && !isComplete ? `${done}/${total}` : total})
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -370,6 +487,7 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
                     className="rounded border-[#363C48] bg-[#111215] accent-[#33C6F4]"
                   />
                 </th>
+                <th className="py-3 px-3 font-medium">Publicado</th>
                 <th className="py-3 px-3 font-medium">Código</th>
                 <th className="py-3 px-3 font-medium">Marca</th>
                 <th className="py-3 px-3 font-medium">Producto</th>
@@ -383,6 +501,7 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
             <tbody className="divide-y divide-[#232730] text-[13px]">
               {pageItems.map((row) => {
                 const isChecked = selectedCodes.has(row.codigo);
+                const isDone = isItemPublished(row.codigo);
                 const hasPhotos = (photosByCodigo.get(row.codigo.trim().toUpperCase())?.length ?? 0) > 0;
                 const ventaUsd = calcSalePrice(row.precio_1_dolares, settings.factorVenta);
                 const ventaBs = calcSalePrice(row.precio_2_bolivares, settings.factorVenta);
@@ -392,7 +511,11 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
                     key={`${row.itemNumber}-${row.codigo}`}
                     onClick={() => setDetailItem(row)}
                     className={`cursor-pointer transition-colors ${
-                      isChecked ? 'bg-[#33C6F4]/8' : 'hover:bg-[#1B1E24]/80'
+                      isChecked
+                        ? 'bg-[#33C6F4]/8'
+                        : isDone
+                          ? 'bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]'
+                          : 'hover:bg-[#1B1E24]/80'
                     }`}
                   >
                     <td className="py-3 pl-4 pr-2" onClick={(e) => e.stopPropagation()}>
@@ -404,6 +527,24 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
                         className="rounded border-[#363C48] bg-[#111215] accent-[#33C6F4]"
                       />
                     </td>
+                    <td className="py-3 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => toggleItemPublished(row)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium border transition-colors ${
+                          isDone
+                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                            : 'bg-[#111215] border-[#282C35] text-[#8E97A6] hover:border-[#33C6F4]/50 hover:text-[#F4F6F9]'
+                        }`}
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Circle className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isDone ? 'Hecho' : 'Pendiente'}</span>
+                      </button>
+                    </td>
                     <td className="py-3 px-3 font-mono text-[12px] text-[#D2D7E0] whitespace-nowrap">
                       {row.codigo}
                     </td>
@@ -412,7 +553,7 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
                     </td>
                     <td className="py-3 px-3 min-w-[260px]">
                       <div className="text-[#F4F6F9] font-medium leading-snug flex items-center gap-2">
-                        <span>{row.item}</span>
+                        <span className={isDone ? 'text-[#C8F0DF]' : ''}>{row.item}</span>
                         {hasPhotos && (
                           <span className="text-[10.5px] font-mono text-emerald-400 shrink-0">
                             FOTO
@@ -448,7 +589,7 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
 
               {pageItems.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-[#8E97A6] text-[13.5px]">
+                  <td colSpan={10} className="py-12 text-center text-[#8E97A6] text-[13.5px]">
                     No hay repuestos que coincidan con tu búsqueda.
                   </td>
                 </tr>

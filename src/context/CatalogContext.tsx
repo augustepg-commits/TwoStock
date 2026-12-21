@@ -5,6 +5,7 @@ import type {
   CatalogSnapshot,
   EnrichedCatalogJson,
   ExportPhotoEntry,
+  LastPublishedMarker,
   PublishQueueEntry,
   PublishStatus,
   ToastItem,
@@ -52,6 +53,14 @@ interface CatalogContextValue {
   settings: AppSettings;
   toasts: ToastItem[];
   photosByCodigo: Map<string, ExportPhotoEntry[]>;
+  publishedCodes: Set<string>;
+  lastPublished: LastPublishedMarker | null;
+  isItemPublished: (codigo: string) => boolean;
+  toggleItemPublished: (item: Pick<CatalogItem, 'codigo' | 'marca' | 'item'>) => void;
+  setItemsPublished: (items: Array<Pick<CatalogItem, 'codigo' | 'marca' | 'item'>>, published: boolean) => number;
+  setBrandPublished: (marca: string, published: boolean) => number;
+  importPublishedCodes: (codigos: string[], lastMarker?: LastPublishedMarker | null) => number;
+  clearPublishedProgress: () => void;
   setActiveSnapshotId: (id: string) => void;
   importSnapshot: (snapshot: CatalogSnapshot) => void;
   deleteSnapshot: (id: string) => void;
@@ -77,6 +86,8 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     enrichedToQueueEntries(INITIAL_WABCO_ENRICHED)
   );
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [publishedCodes, setPublishedCodes] = useState<Set<string>>(() => new Set());
+  const [lastPublished, setLastPublished] = useState<LastPublishedMarker | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
@@ -108,6 +119,18 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
               : saved.settings.notaPublicacion,
           });
         }
+        if (saved.publishedCodes) {
+          setPublishedCodes(
+            new Set(
+              saved.publishedCodes
+                .map((c) => c.trim().toUpperCase())
+                .filter(Boolean)
+            )
+          );
+        }
+        if (saved.lastPublished) {
+          setLastPublished(saved.lastPublished);
+        }
       }
       setReady(true);
     });
@@ -128,8 +151,8 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useEffect(() => {
     if (!ready) return;
-    void saveMeta(settings, activeSnapshotId);
-  }, [settings, activeSnapshotId, ready]);
+    void saveMeta(settings, activeSnapshotId, [...publishedCodes], lastPublished);
+  }, [settings, activeSnapshotId, publishedCodes, lastPublished, ready]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -243,17 +266,35 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const setQueueItemStatus = useCallback((queueId: string, estado: PublishStatus) => {
     const now = new Date().toISOString();
+    let matchedItem: { codigo: string; marca: string; item: string } | null = null;
     setPublishQueue((prev) =>
-      prev.map((item) =>
-        item.queueId === queueId
-          ? {
-              ...item,
-              estado,
-              publicadoEn: estado === 'publicado' ? now : undefined,
-            }
-          : item
-      )
+      prev.map((item) => {
+        if (item.queueId !== queueId) return item;
+        matchedItem = { codigo: item.codigo, marca: item.marca, item: item.item };
+        return {
+          ...item,
+          estado,
+          publicadoEn: estado === 'publicado' ? now : undefined,
+        };
+      })
     );
+    const key = queueId.trim().toUpperCase();
+    if (key && estado === 'publicado') {
+      setPublishedCodes((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
+      if (matchedItem) {
+        const m = matchedItem as { codigo: string; marca: string; item: string };
+        setLastPublished({
+          codigo: m.codigo,
+          marca: m.marca,
+          item: m.item,
+          fecha: now,
+        });
+      }
+    }
   }, []);
 
   const removeFromQueue = useCallback((queueId: string) => {
@@ -286,6 +327,8 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setActiveSnapshotIdState(INITIAL_SNAPSHOT.id);
     setPublishQueue(enrichedToQueueEntries(INITIAL_WABCO_ENRICHED));
     setSettings(DEFAULT_SETTINGS);
+    setPublishedCodes(new Set());
+    setLastPublished(null);
   }, []);
 
   const activeSnapshot = useMemo(
@@ -300,6 +343,91 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return snapshots.find((s) => s.id !== activeSnapshot.id) ?? null;
   }, [snapshots, activeSnapshot]);
 
+  const isItemPublished = useCallback(
+    (codigo: string) => publishedCodes.has(codigo.trim().toUpperCase()),
+    [publishedCodes]
+  );
+
+  const toggleItemPublished = useCallback(
+    (item: Pick<CatalogItem, 'codigo' | 'marca' | 'item'>) => {
+      const key = item.codigo.trim().toUpperCase();
+      if (!key) return;
+      setPublishedCodes((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) {
+          next.delete(key);
+        } else {
+          next.add(key);
+          setLastPublished({
+            codigo: item.codigo,
+            marca: item.marca,
+            item: item.item,
+            fecha: new Date().toISOString(),
+          });
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const setItemsPublished = useCallback(
+    (items: Array<Pick<CatalogItem, 'codigo' | 'marca' | 'item'>>, published: boolean): number => {
+      const valid = items.filter((it) => it.codigo.trim().length > 0);
+      if (valid.length === 0) return 0;
+      setPublishedCodes((prev) => {
+        const next = new Set(prev);
+        for (const it of valid) {
+          const key = it.codigo.trim().toUpperCase();
+          if (published) next.add(key);
+          else next.delete(key);
+        }
+        return next;
+      });
+      if (published) {
+        const last = valid[valid.length - 1];
+        setLastPublished({
+          codigo: last.codigo,
+          marca: last.marca,
+          item: last.item,
+          fecha: new Date().toISOString(),
+        });
+      }
+      return valid.length;
+    },
+    []
+  );
+
+  const setBrandPublished = useCallback(
+    (marca: string, published: boolean): number => {
+      const target = activeSnapshot.items.filter((it) => it.marca === marca);
+      return setItemsPublished(target, published);
+    },
+    [activeSnapshot.items, setItemsPublished]
+  );
+
+  const importPublishedCodes = useCallback(
+    (codigos: string[], lastMarker?: LastPublishedMarker | null): number => {
+      const cleaned = codigos.map((c) => c.trim().toUpperCase()).filter(Boolean);
+      if (cleaned.length === 0) return 0;
+      setPublishedCodes((prev) => {
+        const next = new Set(prev);
+        for (const c of cleaned) next.add(c);
+        return next;
+      });
+      if (lastMarker) {
+        setLastPublished(lastMarker);
+      }
+      return cleaned.length;
+    },
+    []
+  );
+
+  const clearPublishedProgress = useCallback(() => {
+    setPublishedCodes(new Set());
+    setLastPublished(null);
+  }, []);
+
   const value: CatalogContextValue = {
     ready,
     snapshots,
@@ -310,6 +438,14 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     settings,
     toasts,
     photosByCodigo,
+    publishedCodes,
+    lastPublished,
+    isItemPublished,
+    toggleItemPublished,
+    setItemsPublished,
+    setBrandPublished,
+    importPublishedCodes,
+    clearPublishedProgress,
     setActiveSnapshotId,
     importSnapshot,
     deleteSnapshot,
