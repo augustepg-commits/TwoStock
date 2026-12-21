@@ -1,8 +1,20 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CatalogItem, ParsedPdfResult } from '../types/catalog';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+let pdfjsPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
+
+async function getPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = (async () => {
+      const [pdfjsLib, workerMod] = await Promise.all([
+        import('pdfjs-dist/legacy/build/pdf.mjs'),
+        import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
+      ]);
+      pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
+      return pdfjsLib;
+    })();
+  }
+  return pdfjsPromise;
+}
 
 interface PdfCell {
   x: number;
@@ -71,6 +83,7 @@ export async function parseCatalogPdf(
   nombreArchivo: string,
   onProgress?: (page: number, total: number) => void
 ): Promise<ParsedPdfResult> {
+  const pdfjsLib = await getPdfJs();
   const data = new Uint8Array(fileBuffer);
   const doc = await pdfjsLib.getDocument({ data, verbosity: 0 }).promise;
   const totalPaginas = doc.numPages;

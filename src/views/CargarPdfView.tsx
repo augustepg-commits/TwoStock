@@ -8,10 +8,18 @@ import {
   GitCompareArrows,
   RotateCcw,
   FileText,
+  FileCode2,
 } from 'lucide-react';
 import type { CatalogSnapshot, NavSection, ParsedPdfResult } from '../types/catalog';
 import { parseCatalogPdf } from '../utils/pdfParser';
-import { buildBrandStats, calcSalePrice, formatMoney } from '../utils/catalogUtils';
+import {
+  buildBrandStats,
+  buildScraperFilename,
+  buildScraperScript,
+  calcSalePrice,
+  downloadTextFile,
+  formatMoney,
+} from '../utils/catalogUtils';
 import { useCatalog } from '../context/CatalogContext';
 import { REFERENCE_PDF_NAME, REFERENCE_PDF_URL } from '../data/initialCatalogData';
 
@@ -118,6 +126,25 @@ export const CargarPdfView: React.FC<CargarPdfViewProps> = ({ onNavigate }) => {
     notify(`Lista "${snap.fecha_catalogo}" guardada con ${snap.totalItems} repuestos`, 'success');
     setParsed(null);
     onNavigate(goToCompare && snapshots.length >= 1 ? 'comparador' : 'catalogo');
+  };
+
+  const handleGenerateScriptFromParsed = async () => {
+    if (!parsed || filteredItems.length === 0) return;
+    const marcaLabel = brandFilter === 'TODAS' ? 'TODAS' : brandFilter;
+    const script = buildScraperScript(filteredItems, {
+      fecha_catalogo: fechaEdit.trim() || parsed.fecha_catalogo,
+      factor_venta: settings.factorVenta,
+      marca: marcaLabel,
+      fotos_por_item: 3,
+    });
+    const filename = buildScraperFilename(marcaLabel);
+    downloadTextFile(filename, script, 'text/javascript;charset=utf-8');
+    try {
+      await navigator.clipboard.writeText(script);
+      notify(`Script JS descargado y copiado (${filteredItems.length} repuestos) — ${filename}`, 'success');
+    } catch {
+      notify(`Script JS descargado (${filteredItems.length} repuestos) — ${filename}`, 'success');
+    }
   };
 
   return (
@@ -252,6 +279,14 @@ export const CargarPdfView: React.FC<CargarPdfViewProps> = ({ onNavigate }) => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateScriptFromParsed()}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E]"
+                >
+                  <FileCode2 className="w-4 h-4 text-[#33C6F4]" />
+                  <span>Generar script JS</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => handleSave(false)}

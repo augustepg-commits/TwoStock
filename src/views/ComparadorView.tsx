@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   FileUp,
   FileJson2,
+  FileCode2,
   FolderPlus,
   Search,
   ArrowUpRight,
@@ -15,6 +16,8 @@ import { useCatalog } from '../context/CatalogContext';
 import {
   buildExportFilename,
   buildExportJson,
+  buildScraperFilename,
+  buildScraperScript,
   compareCatalogs,
   downloadTextFile,
   formatMoney,
@@ -108,6 +111,28 @@ export const ComparadorView: React.FC<ComparadorViewProps> = ({ onNavigate }) =>
     const filename = buildExportFilename(marcaLabel, 'cambios');
     downloadTextFile(filename, JSON.stringify(json, null, 2));
     notify(`JSON de cambios descargado (${actionableItems.length} repuestos)`, 'success');
+  };
+
+  const handleExportChangesScript = async () => {
+    if (!nextSnap || actionableItems.length === 0) {
+      notify('No hay productos filtrados para generar el script.', 'warning');
+      return;
+    }
+    const marcaLabel = brandFilter === 'TODAS' ? 'CAMBIOS' : brandFilter;
+    const script = buildScraperScript(actionableItems, {
+      fecha_catalogo: nextSnap.fecha_catalogo,
+      factor_venta: settings.factorVenta,
+      marca: marcaLabel,
+      fotos_por_item: 3,
+    });
+    const filename = buildScraperFilename(marcaLabel, 'cambios');
+    downloadTextFile(filename, script, 'text/javascript;charset=utf-8');
+    try {
+      await navigator.clipboard.writeText(script);
+      notify(`Script JS descargado y copiado (${actionableItems.length} repuestos)`, 'success');
+    } catch {
+      notify(`Script JS descargado (${actionableItems.length} repuestos)`, 'success');
+    }
   };
 
   const handleQueueChanges = () => {
@@ -293,6 +318,14 @@ export const ComparadorView: React.FC<ComparadorViewProps> = ({ onNavigate }) =>
                 >
                   <FolderPlus className="w-3.5 h-3.5 stroke-[2.3]" />
                   <span>A Por publicar ({actionableItems.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportChangesScript()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E]"
+                >
+                  <FileCode2 className="w-3.5 h-3.5 text-[#33C6F4]" />
+                  <span>Script JS cambios</span>
                 </button>
                 <button
                   type="button"

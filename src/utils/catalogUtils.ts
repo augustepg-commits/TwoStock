@@ -338,6 +338,135 @@ export function buildMarketplaceCopy(entry: Pick<PublishQueueEntry, 'item' | 'ma
   return lines.join('\n');
 }
 
+export function buildScraperFilename(marca: string, suffix = ''): string {
+  const cleanMarca = normalizeToken(marca || 'TODAS') || 'TODAS';
+  const cleanSuffix = suffix ? `_${normalizeToken(suffix)}` : '';
+  return `scraper_${cleanMarca}${cleanSuffix}.js`;
+}
+
+/**
+ * Generates the user's exact Mercado Libre DevTools scraper script populated
+ * dynamically with the selected PDF catalog items, brand, prices, formula, and date.
+ */
+export function buildScraperScript(
+  items: CatalogItem[],
+  options: {
+    fecha_catalogo: string;
+    factor_venta: number;
+    marca: string;
+    fotos_por_item?: number;
+  }
+): string {
+  const { fecha_catalogo, factor_venta, marca, fotos_por_item = 3 } = options;
+  const isMultiBrand = marca === 'TODAS' || new Set(items.map((i) => i.marca)).size > 1;
+
+  const formattedItems = items.map((row) => {
+    const base = {
+      ...(isMultiBrand ? { marca: row.marca } : {}),
+      codigo: row.codigo,
+      item: row.item,
+      precio_1_dolares: row.precio_1_dolares,
+      precio_2_bolivares: row.precio_2_bolivares,
+      venta_dolares: calcSalePrice(row.precio_1_dolares, factor_venta),
+      venta_bolivares: calcSalePrice(row.precio_2_bolivares, factor_venta),
+    };
+    return base;
+  });
+
+  const safeFotos = Math.max(1, Math.min(10, Math.round(fotos_por_item)));
+  const itemsJson = JSON.stringify(formattedItems, null, 2);
+
+  return `(async () => {
+  const MARCA = ${JSON.stringify(marca)};
+  const ITEMS = ${itemsJson};
+  await runScraper(MARCA, ITEMS);
+
+  async function runScraper(marca, lista) {
+    const FOTOS_POR_ITEM = ${safeFotos};
+    const FACTOR_VENTA = ${factor_venta};
+    const r2 = n => Math.round(n * 100) / 100;
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const slug = s => s.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "").toUpperCase();
+
+    async function buscar(q) {
+      const res = await fetch(\`https://listado.mercadolibre.com.ve/\${encodeURIComponent(q)}\`, { credentials: "include" });
+      if (!res.ok) throw new Error(\`HTTP \${res.status}\`);
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const cards = [...doc.querySelectorAll('.ui-search-layout__item, [class*="poly-card"]')];
+      const vistas = new Set(), fotos = [];
+      for (const el of cards) {
+        const a = el.querySelector("a.ui-search-link, a[href*='mercadolibre.com.ve']");
+        const h = el.querySelector("h2, .poly-component__title");
+        const img = el.querySelector("img");
+        const link = a?.href || "", titulo = (h?.innerText || a?.innerText || "").trim().split("\\n")[0];
+        const rawSrc = img?.getAttribute("data-src") || img?.getAttribute("src") || "";
+        const url_hd = rawSrc && !rawSrc.startsWith("data:")
+          ? rawSrc.replace(/-[IVSTQ]\\.(jpg|jpeg|webp|png)/i, "-O.$1") : "";
+        if (!link || !titulo || !url_hd) continue;
+        const clave = url_hd.split("?")[0];
+        if (vistas.has(clave)) continue;
+        vistas.add(clave);
+        fotos.push({
+          archivo: \`foto_\${String(fotos.length + 1).padStart(2, "0")}.webp\`,
+          url_hd,
+          url_publicacion: link,
+          titulo_origen: titulo
+        });
+        if (fotos.length >= FOTOS_POR_ITEM) break;
+      }
+      return fotos;
+    }
+
+    const catalogo = [];
+    console.log(\`▶ Procesando \${lista.length} ítems de \${marca}...\`);
+    for (let i = 0; i < lista.length; i++) {
+      const it = lista[i];
+      const itemMarca = it.marca || marca;
+      const id = String(i + 1).padStart(3, "0");
+      const precio_usd_venta = it.venta_dolares ?? r2(it.precio_1_dolares * FACTOR_VENTA);
+      const precio_bs_venta = it.venta_bolivares ?? r2(it.precio_2_bolivares * FACTOR_VENTA);
+      let fotos = [], error = null;
+      try {
+        fotos = await buscar(\`\${itemMarca} \${it.item}\`);
+        console.log(\`✅ [\${id}] \${it.item} -> \${fotos.length} fotos | Venta: \${precio_usd_venta} dólares / \${precio_bs_venta} bolívares\`);
+      } catch (e) {
+        error = e.message;
+        console.warn(\`❌ [\${id}] \${it.item}: \${e.message}\`);
+      }
+      catalogo.push({
+        id,
+        codigo: it.codigo,
+        marca: itemMarca,
+        item: it.item,
+        precio_1_dolares: it.precio_1_dolares,
+        precio_2_bolivares: it.precio_2_bolivares,
+        precio_usd_venta,
+        precio_bs_venta,
+        carpeta_unificada: \`\${id} - \${slug(itemMarca)}_\${slug(it.item)}\`,
+        fotos,
+        error
+      });
+      await sleep(550);
+    }
+
+    const blob = new Blob([JSON.stringify({
+      fecha_catalogo: ${JSON.stringify(fecha_catalogo)},
+      generado: new Date().toISOString(),
+      factor_venta: FACTOR_VENTA,
+      marca,
+      catalogo
+    }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = \`catalogo_\${marca}.json\`;
+    a.click();
+    console.log(\`🏁 Listo -> catalogo_\${marca}.json\`);
+  }
+})();
+`;
+}
+
 export function buildBrandStats(items: CatalogItem[]): { marca: string; count: number; avgP1: number; lowStock: number }[] {
   const map = new Map<string, { count: number; sumP1: number; lowStock: number }>();
   for (const it of items) {

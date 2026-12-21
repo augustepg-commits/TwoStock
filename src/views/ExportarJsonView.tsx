@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   FileJson2,
+  FileCode2,
   Copy,
   Check,
   Download,
@@ -13,6 +14,8 @@ import { useCatalog } from '../context/CatalogContext';
 import {
   buildExportFilename,
   buildExportJson,
+  buildScraperFilename,
+  buildScraperScript,
   compareCatalogs,
   downloadTextFile,
 } from '../utils/catalogUtils';
@@ -23,6 +26,7 @@ interface ExportarJsonViewProps {
 }
 
 type ExportScope = 'todos' | 'nuevos' | 'cambios' | 'con_fotos';
+type OutputTab = 'script' | 'json';
 
 export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }) => {
   const {
@@ -42,7 +46,9 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
   const [marca, setMarca] = useState<string>(activeSnapshot.marcas.includes('WABCO') ? 'WABCO' : 'TODAS');
   const [scope, setScope] = useState<ExportScope>('todos');
   const [factor, setFactor] = useState<number>(settings.factorVenta);
-  const [copied, setCopied] = useState(false);
+  const [fotosPorItem, setFotosPorItem] = useState<number>(3);
+  const [outputTab, setOutputTab] = useState<OutputTab>('script');
+  const [copiedKey, setCopiedKey] = useState<OutputTab | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
   const selectedSnap = snapshots.find((s) => s.id === snapshotId) ?? activeSnapshot;
@@ -88,28 +94,52 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
     });
   }, [itemsToExport, selectedSnap.fecha_catalogo, factor, marca, photosByCodigo]);
 
+  const scriptString = useMemo(() => {
+    return buildScraperScript(itemsToExport, {
+      fecha_catalogo: selectedSnap.fecha_catalogo,
+      factor_venta: factor,
+      marca,
+      fotos_por_item: fotosPorItem,
+    });
+  }, [itemsToExport, selectedSnap.fecha_catalogo, factor, marca, fotosPorItem]);
+
   const jsonString = useMemo(() => JSON.stringify(exportPayload, null, 2), [exportPayload]);
+
+  const activeContent = outputTab === 'script' ? scriptString : jsonString;
   const previewString = useMemo(() => {
-    if (jsonString.length <= 16000) return jsonString;
-    return `${jsonString.slice(0, 16000)}\n\n... (vista previa truncada; el archivo descargado incluye los ${itemsToExport.length} repuestos completos)`;
-  }, [jsonString, itemsToExport.length]);
+    if (activeContent.length <= 20000) return activeContent;
+    return `${activeContent.slice(0, 20000)}\n\n... (vista previa truncada; al copiar o descargar se incluyen los ${itemsToExport.length} repuestos completos)`;
+  }, [activeContent, itemsToExport.length]);
 
-  const filename = buildExportFilename(marca, scope === 'todos' ? '' : scope);
+  const jsonFilename = buildExportFilename(marca, scope === 'todos' ? '' : scope);
+  const scriptFilename = buildScraperFilename(marca, scope === 'todos' ? '' : scope);
+  const activeFilename = outputTab === 'script' ? scriptFilename : jsonFilename;
 
-  const handleCopy = async () => {
+  const handleCopy = async (tab: OutputTab = outputTab) => {
+    const content = tab === 'script' ? scriptString : jsonString;
     try {
-      await navigator.clipboard.writeText(jsonString);
-      setCopied(true);
-      notify('JSON copiado al portapapeles', 'success');
-      setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(content);
+      setCopiedKey(tab);
+      notify(
+        tab === 'script'
+          ? `Script JS copiado (${itemsToExport.length} ítems) — pégalo en la consola de Mercado Libre`
+          : 'JSON copiado al portapapeles',
+        'success'
+      );
+      setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      notify('No se pudo copiar el JSON', 'warning');
+      notify('No se pudo copiar automáticamente', 'warning');
     }
   };
 
-  const handleDownload = () => {
-    downloadTextFile(filename, jsonString);
-    notify(`Descargado ${filename} (${itemsToExport.length} repuestos)`, 'success');
+  const handleDownloadJson = () => {
+    downloadTextFile(jsonFilename, jsonString);
+    notify(`Descargado ${jsonFilename} (${itemsToExport.length} repuestos)`, 'success');
+  };
+
+  const handleDownloadScript = () => {
+    downloadTextFile(scriptFilename, scriptString, 'text/javascript;charset=utf-8');
+    notify(`Descargado ${scriptFilename} (${itemsToExport.length} repuestos)`, 'success');
   };
 
   const handleSendToQueue = () => {
@@ -152,12 +182,13 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-[26px] font-bold tracking-tight text-[#F4F6F9]">
-          Exportar JSON para script JS
+          Generar Script JS y JSON
         </h1>
         <p className="text-[13.5px] text-[#98A1B0] mt-1">
-          Genera la estructura exacta con <code className="font-mono text-[#33C6F4]">precio_usd_venta</code>,{' '}
+          Genera tu script exacto para pegar en la consola de Mercado Libre o descarga el archivo JSON con{' '}
+          <code className="font-mono text-[#33C6F4]">precio_usd_venta</code>,{' '}
           <code className="font-mono text-[#33C6F4]">precio_bs_venta</code> y{' '}
-          <code className="font-mono text-[#33C6F4]">carpeta_unificada</code> para tu buscador de fotos en Mercado Libre.
+          <code className="font-mono text-[#33C6F4]">carpeta_unificada</code>.
         </p>
       </div>
 
@@ -166,7 +197,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
         <div className="space-y-5">
           <div className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 space-y-4">
             <h2 className="font-display text-[15.5px] font-semibold text-[#F4F6F9]">
-              Parámetros de exportación
+              Parámetros
             </h2>
 
             <label className="block space-y-1.5">
@@ -218,56 +249,89 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
               </select>
             </label>
 
-            <label className="block space-y-1.5">
-              <span className="text-[12px] text-[#98A1B0]">Factor de venta (multiplicador)</span>
-              <input
-                type="number"
-                step="0.05"
-                min="1"
-                max="10"
-                value={factor}
-                onChange={(e) => {
-                  const v = parseFloat(e.target.value);
-                  if (Number.isFinite(v) && v >= 0.1) setFactor(v);
-                }}
-                className="w-full px-3 py-2 rounded-lg bg-[#111215] border border-[#282C35] text-[#33C6F4] font-mono text-[14px] tabular-nums focus:outline-none focus:border-[#33C6F4]"
-              />
-              <p className="text-[11.5px] text-[#7D8798]">
-                Fórmula: <span className="font-mono">precio × {factor.toFixed(2)}</span> (+
-                {Math.round((factor - 1) * 100)}% margen)
-              </p>
-            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1.5">
+                <span className="text-[12px] text-[#98A1B0]">Factor de venta</span>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.5"
+                  max="10"
+                  value={factor}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (Number.isFinite(v) && v >= 0.1) setFactor(v);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[#111215] border border-[#282C35] text-[#33C6F4] font-mono text-[14px] tabular-nums focus:outline-none focus:border-[#33C6F4]"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-[12px] text-[#98A1B0]">Fotos / ítem</span>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="10"
+                  value={fotosPorItem}
+                  onChange={(e) => {
+                    const v = parseInt(e.target.value, 10);
+                    if (Number.isFinite(v) && v >= 1 && v <= 10) setFotosPorItem(v);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[#111215] border border-[#282C35] text-[#F4F6F9] font-mono text-[14px] tabular-nums focus:outline-none focus:border-[#33C6F4]"
+                />
+              </label>
+            </div>
+            <p className="text-[11.5px] text-[#7D8798] -mt-2">
+              Fórmula: <span className="font-mono">precio × {factor.toFixed(2)}</span> (+
+              {Math.round((factor - 1) * 100)}% margen)
+            </p>
 
             <div className="pt-2 border-t border-[#232730] space-y-2">
               <button
                 type="button"
                 disabled={itemsToExport.length === 0}
-                onClick={handleDownload}
+                onClick={() => void handleCopy('script')}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 disabled:opacity-40"
               >
-                <Download className="w-4 h-4 stroke-[2.3]" />
-                <span>Descargar {filename}</span>
+                {copiedKey === 'script' ? (
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                ) : (
+                  <FileCode2 className="w-4 h-4 stroke-[2.3]" />
+                )}
+                <span>{copiedKey === 'script' ? 'Script JS copiado' : 'Copiar script JS'}</span>
               </button>
+
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={itemsToExport.length === 0}
-                  onClick={() => void handleCopy()}
+                  onClick={handleDownloadScript}
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>Copiar</span>
+                  <Download className="w-3.5 h-3.5 text-[#33C6F4]" />
+                  <span>Bajar .js</span>
                 </button>
                 <button
                   type="button"
                   disabled={itemsToExport.length === 0}
-                  onClick={handleSendToQueue}
+                  onClick={handleDownloadJson}
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
                 >
-                  <FolderPlus className="w-3.5 h-3.5 text-[#33C6F4]" />
-                  <span>A cola</span>
+                  <FileJson2 className="w-3.5 h-3.5 text-[#33C6F4]" />
+                  <span>Bajar .json</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                disabled={itemsToExport.length === 0}
+                onClick={handleSendToQueue}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
+              >
+                <FolderPlus className="w-3.5 h-3.5 text-[#33C6F4]" />
+                <span>Enviar {itemsToExport.length} ítems a Por publicar</span>
+              </button>
             </div>
           </div>
 
@@ -277,7 +341,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
               Importar JSON con fotos
             </h2>
             <p className="text-[12.5px] text-[#8E97A6] leading-relaxed">
-              Después de correr tu script JS de Mercado Libre, carga aquí el archivo generado para ver las fotos y carpetas en <strong className="text-[#F4F6F9]">Por publicar</strong>.
+              Cuando tu script descargue <code className="font-mono text-[#D2D7E0]">catalogo_{marca}.json</code>, súbelo aquí para ver las fotos y carpetas en <strong className="text-[#F4F6F9]">Por publicar</strong>.
             </p>
             <input
               ref={jsonInputRef}
@@ -313,17 +377,64 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
           </div>
         </div>
 
-        {/* Live JSON Preview */}
+        {/* Live Preview (Script JS / JSON tabs) */}
         <div className="lg:col-span-2 bg-[#16181D] border border-[#282C35] rounded-xl flex flex-col overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#282C35] flex items-center justify-between gap-2 bg-[#1B1E24]">
-            <div className="flex items-center gap-2 text-[13px] font-mono text-[#D2D7E0] truncate">
-              <FileJson2 className="w-4 h-4 text-[#33C6F4] shrink-0" />
-              <span className="truncate">{filename}</span>
+          <div className="px-4 py-2.5 border-b border-[#282C35] flex flex-wrap items-center justify-between gap-2 bg-[#1B1E24]">
+            <div className="flex items-center gap-1 bg-[#111215] p-1 rounded-lg border border-[#282C35]">
+              <button
+                type="button"
+                onClick={() => setOutputTab('script')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors ${
+                  outputTab === 'script'
+                    ? 'bg-[#22262E] text-[#F4F6F9]'
+                    : 'text-[#8E97A6] hover:text-[#F4F6F9]'
+                }`}
+              >
+                <FileCode2 className="w-3.5 h-3.5 text-[#33C6F4]" />
+                <span>Script JS (Mercado Libre)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOutputTab('json')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors ${
+                  outputTab === 'json'
+                    ? 'bg-[#22262E] text-[#F4F6F9]'
+                    : 'text-[#8E97A6] hover:text-[#F4F6F9]'
+                }`}
+              >
+                <FileJson2 className="w-3.5 h-3.5 text-[#33C6F4]" />
+                <span>JSON</span>
+              </button>
             </div>
-            <span className="text-[12px] font-mono text-[#8E97A6] tabular-nums shrink-0">
-              {itemsToExport.length} ítems
-            </span>
+
+            <div className="flex items-center gap-3">
+              <span className="text-[11.5px] font-mono text-[#8E97A6] tabular-nums hidden sm:inline">
+                {activeFilename} · {itemsToExport.length} ítems
+              </span>
+              <button
+                type="button"
+                disabled={itemsToExport.length === 0}
+                onClick={() => void handleCopy(outputTab)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-[#D2D7E0] bg-[#111215] border border-[#2C313C] hover:border-[#33C6F4] disabled:opacity-40"
+              >
+                {copiedKey === outputTab ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>Copiar</span>
+              </button>
+            </div>
           </div>
+
+          {outputTab === 'script' && (
+            <div className="px-4 py-2.5 bg-[#111215] border-b border-[#232730] text-[12px] text-[#98A1B0]">
+              Abre <span className="font-mono text-[#D2D7E0]">mercadolibre.com.ve</span>, pulsa{' '}
+              <span className="font-mono text-[#D2D7E0]">F12 → Consola</span>, pega el script y presiona Enter. Al finalizar descargará{' '}
+              <span className="font-mono text-[#33C6F4]">catalogo_{marca}.json</span>.
+            </div>
+          )}
+
           <pre className="p-4 text-[12px] font-mono text-[#C8D0DC] overflow-auto max-h-[620px] leading-relaxed bg-[#111215] flex-1">
             {previewString}
           </pre>

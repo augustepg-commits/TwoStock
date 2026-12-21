@@ -3,6 +3,7 @@ import {
   Search,
   Download,
   FileJson2,
+  FileCode2,
   FolderPlus,
   Copy,
   X,
@@ -18,6 +19,8 @@ import {
   buildExportFilename,
   buildExportJson,
   buildMarketplaceCopy,
+  buildScraperFilename,
+  buildScraperScript,
   calcSalePrice,
   downloadTextFile,
   exportItemsToCsv,
@@ -123,6 +126,25 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
     const filename = buildExportFilename(labelMarca, selectedCodes.size > 0 ? 'seleccion' : '');
     downloadTextFile(filename, JSON.stringify(json, null, 2));
     notify(`JSON descargado (${items.length} repuestos) — ${filename}`, 'success');
+  };
+
+  const handleExportScript = async () => {
+    const items = getSelectedItems();
+    const labelMarca = brandFilter === 'TODAS' ? 'TODAS' : brandFilter;
+    const script = buildScraperScript(items, {
+      fecha_catalogo: activeSnapshot.fecha_catalogo,
+      factor_venta: settings.factorVenta,
+      marca: labelMarca,
+      fotos_por_item: 3,
+    });
+    const filename = buildScraperFilename(labelMarca, selectedCodes.size > 0 ? 'seleccion' : '');
+    downloadTextFile(filename, script, 'text/javascript;charset=utf-8');
+    try {
+      await navigator.clipboard.writeText(script);
+      notify(`Script JS descargado y copiado (${items.length} repuestos) — ${filename}`, 'success');
+    } catch {
+      notify(`Script JS descargado (${items.length} repuestos) — ${filename}`, 'success');
+    }
   };
 
   const handleExportCsv = () => {
@@ -231,6 +253,14 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
                   ? `A Por publicar (${selectedCodes.size})`
                   : 'Enviar filtro a cola'}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportScript()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E]"
+            >
+              <FileCode2 className="w-3.5 h-3.5 text-[#33C6F4]" />
+              <span>Script JS</span>
             </button>
             <button
               type="button"
