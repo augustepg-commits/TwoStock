@@ -1,0 +1,6 @@
+{
+  "name": "TwoStock",
+  "description": "Gestión de listas PDF de repuestos de línea pesada por marca, doble precio, comparador de cambios, exportación JSON y cola de publicaciones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

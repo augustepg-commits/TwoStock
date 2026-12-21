@@ -1,0 +1,424 @@
+{
+  "fecha_catalogo": "10/12/2026",
+  "generado": "2026-12-20T21:04:47.757Z",
+  "factor_venta": 1.6,
+  "marca": "WABCO",
+  "catalogo": [
+    {
+      "id": "001",
+      "codigo": "VA-SER-0003",
+      "marca": "WABCO",
+      "item": "SERVO EMBRAGUE DE 70MM",
+      "precio_1_dolares": 24.99,
+      "precio_2_bolivares": 31.24,
+      "precio_usd_venta": 39.98,
+      "precio_bs_venta": 49.98,
+      "carpeta_unificada": "001 - WABCO_SERVO_EMBRAGUE_DE_70MM",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_781653-MLV75460473472_042024-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-790740132-servo-embrague-ford-cargo-2632-4432-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=967f925e-ee73-4526-9d34-a9a6dc65e264&overlay_label_capability=not_apply&wid=MLV790740132&sid=search",
+          "titulo_origen": "Servo Embrague Ford Cargo 2632 4432"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_883058-MLV113351755305_062026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-1015245338-servo-embrague-2632-4432-worker-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=967f925e-ee73-4526-9d34-a9a6dc65e264&overlay_label_capability=not_apply&wid=MLV1015245338&sid=search",
+          "titulo_origen": "Servo Embrague 2632 / 4432 Worker"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_708346-MLA119591293676_112026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-724008870-servo-clutch-90mmchevrolet-fvr-jac-dongfeng-hino-500-_JM#polycard_client=search-desktop&float_highlight=last_units&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=967f925e-ee73-4526-9d34-a9a6dc65e264&overlay_label_capability=not_apply&wid=MLV724008870&sid=search",
+          "titulo_origen": "Servo Clutch 90mm/chevrolet Fvr/ Jac/ Dongfeng/ Hino 500"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "002",
+      "codigo": "VA-SER-0002",
+      "marca": "WABCO",
+      "item": "SERVO EMBRAGUE DE 90MM FVR / JAC",
+      "precio_1_dolares": 27.99,
+      "precio_2_bolivares": 34.99,
+      "precio_usd_venta": 44.78,
+      "precio_bs_venta": 55.98,
+      "carpeta_unificada": "002 - WABCO_SERVO_EMBRAGUE_DE_90MM_FVR_JAC",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_708346-MLA119591293676_112026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-724008870-servo-clutch-90mmchevrolet-fvr-jac-dongfeng-hino-500-_JM#polycard_client=search-desktop&float_highlight=last_units&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=1328b108-8dae-4884-8daa-cd4af510363a&overlay_label_capability=not_apply&wid=MLV724008870&sid=search",
+          "titulo_origen": "Servo Clutch 90mm/chevrolet Fvr/ Jac/ Dongfeng/ Hino 500"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_719778-MLV73874749973_012024-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-475185013-servo-clutc-embrague-fvr-jac-toyota-hino-500-90mm-_JM?searchVariation=181362039131#polycard_client=search-desktop&searchVariation=181362039131&float_highlight=last_units&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=1328b108-8dae-4884-8daa-cd4af510363a&overlay_label_capability=not_apply&sid=search",
+          "titulo_origen": "Servo Clutc Embrague Fvr Jac Toyota Hino 500 (90mm)"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_759943-MLV107197770649_022026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-744832285-servo-embrague-90mm-jac-fvr-hinodogfeng-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=1328b108-8dae-4884-8daa-cd4af510363a&overlay_label_capability=not_apply&wid=MLV744832285&sid=search",
+          "titulo_origen": "Servo Embrague 90mm Jac, Fvr, Hino dogfeng"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "003",
+      "codigo": "VA-REL-0003",
+      "marca": "WABCO",
+      "item": "VALVULA RELAY IVECO CARGO",
+      "precio_1_dolares": 17.11,
+      "precio_2_bolivares": 21.39,
+      "precio_usd_venta": 27.38,
+      "precio_bs_venta": 34.22,
+      "carpeta_unificada": "003 - WABCO_VALVULA_RELAY_IVECO_CARGO",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_796521-MLA83681335949_042025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-771235186-valvula-relay-ford-cargo-1721-815-iveco-mercedez-711-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=47814d2c-6d57-4f59-ab06-1b797d776d36&overlay_label_capability=not_apply&wid=MLV771235186&sid=search",
+          "titulo_origen": "Valvula Relay  Ford Cargo 1721/ 815 Iveco Mercedez 711"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_855037-MLV76112566195_042024-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-793632642-valvula-relay-iveco-cargo-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=47814d2c-6d57-4f59-ab06-1b797d776d36&overlay_label_capability=not_apply&wid=MLV793632642&sid=search",
+          "titulo_origen": "Valvula Relay Iveco Cargo"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_789195-MLV70435655750_072023-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-744933349-valvula-relay-ford-cargo-815-1721-iveco-mercedez711-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=47814d2c-6d57-4f59-ab06-1b797d776d36&overlay_label_capability=not_apply&wid=MLV744933349&sid=search",
+          "titulo_origen": "Valvula Relay Ford Cargo 815 / 1721 / Iveco / Mercedez 711"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "004",
+      "codigo": "VA-PED-0001",
+      "marca": "WABCO",
+      "item": "VALVULA PEDAL DE FRENO NPR-JACK 16X15",
+      "precio_1_dolares": 19.99,
+      "precio_2_bolivares": 24.99,
+      "precio_usd_venta": 31.98,
+      "precio_bs_venta": 39.98,
+      "carpeta_unificada": "004 - WABCO_VALVULA_PEDAL_DE_FRENO_NPR_JACK_16X15",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_949389-MLA70443001811_072023-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-581680372-valvula-de-pedal-jac-1061-npr-original-wabco-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=e622578a-2c14-4322-97a4-cfd39eb30206&overlay_label_capability=not_apply&wid=MLV581680372&sid=search",
+          "titulo_origen": "Válvula De Pedal Jac 1061, Npr. Original Wabco"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_902696-MLV107476676345_022026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-910194014-valvula-de-pedal-de-freno-para-chevrolet-npr-nhr-jac-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=e622578a-2c14-4322-97a4-cfd39eb30206&overlay_label_capability=not_apply&wid=MLV910194014&sid=search",
+          "titulo_origen": "Valvula De Pedal De Freno Para Chevrolet Npr, Nhr, Jac"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_945952-MLV53622429592_022023-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-736647725-valvula-de-pedal-de-freno-para-chevrolet-npr-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=e622578a-2c14-4322-97a4-cfd39eb30206&overlay_label_capability=not_apply&wid=MLV736647725&sid=search",
+          "titulo_origen": "Valvula De Pedal De Freno Para Chevrolet Npr"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "005",
+      "codigo": "VA-MAN-0011",
+      "marca": "WABCO",
+      "item": "JGO DE MANGUERA AIRE AZUL Y ROJA ESPIRAL",
+      "precio_1_dolares": 18.03,
+      "precio_2_bolivares": 22.54,
+      "precio_usd_venta": 28.85,
+      "precio_bs_venta": 36.06,
+      "carpeta_unificada": "005 - WABCO_JGO_DE_MANGUERA_AIRE_AZUL_Y_ROJA_ESPIRAL",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_963696-MLV109747232021_032026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-770510937-set-mangueras-espirales-roja-y-azul-para-freno-de-aire-par-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=cf73430f-41ad-4d5d-81d7-f809b9809214&overlay_label_capability=not_apply&wid=MLV770510937&sid=search",
+          "titulo_origen": "Set Mangueras Espirales Roja Y Azul Para Freno De Aire (par)"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_722089-MLV93964471688_102025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-714277131-mangueras-espirales-roja-y-azul-para-el-aire-chuto-a-batea-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=cf73430f-41ad-4d5d-81d7-f809b9809214&overlay_label_capability=not_apply&wid=MLV714277131&sid=search",
+          "titulo_origen": "Mangueras Espirales Roja Y Azul Para El Aire Chuto A Batea"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_669319-MLV76155694840_052024-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-579233738-manguera-espiral-roja-azul-freno-de-aire-chuto-mack-gandola-_JM#polycard_client=search-desktop&float_highlight=last_unit&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=cf73430f-41ad-4d5d-81d7-f809b9809214&overlay_label_capability=not_apply&wid=MLV579233738&sid=search",
+          "titulo_origen": "Manguera Espiral Roja Azul Freno De Aire Chuto Mack Gandola"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "006",
+      "codigo": "VA-FRE-0013",
+      "marca": "WABCO",
+      "item": "VALVULA SECANTE AD-4 STRALIS/CARGO",
+      "precio_1_dolares": 23.6,
+      "precio_2_bolivares": 29.5,
+      "precio_usd_venta": 37.76,
+      "precio_bs_venta": 47.2,
+      "carpeta_unificada": "006 - WABCO_VALVULA_SECANTE_AD_4_STRALIS_CARGO",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_631078-MLV91464657194_092025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-912165444-valvula-filtro-secante-aire-stralis-ford-cargo-2632-jac-1061-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=57081f21-2148-4ddb-9c9a-6d22c27bee11&overlay_label_capability=not_apply&wid=MLV912165444&sid=search",
+          "titulo_origen": "Valvula Filtro Secante Aire Stralis Ford Cargo 2632 Jac 1061"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_984424-MLV107343933423_022026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-912230062-valvula-secante-aire-stralis-ford-cargo-2632-con-filtro-ad4-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=57081f21-2148-4ddb-9c9a-6d22c27bee11&overlay_label_capability=not_apply&wid=MLV912230062&sid=search",
+          "titulo_origen": "Valvula Secante Aire Stralis Ford Cargo 2632 Con Filtro Ad4"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_629155-MLV116954696605_082026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-783579269-valvula-secante-con-filtro-ad4-con-sensor-iveco-new-stralis-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=57081f21-2148-4ddb-9c9a-6d22c27bee11&overlay_label_capability=not_apply&wid=MLV783579269&sid=search",
+          "titulo_origen": "Valvula Secante Con Filtro Ad4 Con Sensor Iveco New Stralis"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "007",
+      "codigo": "VA-FRE-0007",
+      "marca": "WABCO",
+      "item": "VALVULA DE FRENO MANO NPR",
+      "precio_1_dolares": 27.07,
+      "precio_2_bolivares": 33.83,
+      "precio_usd_venta": 43.31,
+      "precio_bs_venta": 54.13,
+      "carpeta_unificada": "007 - WABCO_VALVULA_DE_FRENO_MANO_NPR",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_613917-MLV96415641223_102025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-772395221-valvula-freno-mano-valvula-de-machimbre-npr-jac-iveco-volari-negro-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=31f18875-05d0-4ca5-9d76-3a65b507e23d&overlay_label_capability=not_apply&wid=MLV772395221&sid=search",
+          "titulo_origen": "Valvula Freno Mano Valvula De Machimbre Npr Jac Iveco Volari Negro"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_613561-MLV89593073998_082025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-906773630-valvula-freno-de-mano-npr-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=31f18875-05d0-4ca5-9d76-3a65b507e23d&overlay_label_capability=not_apply&wid=MLV906773630&sid=search",
+          "titulo_origen": "Valvula Freno De Mano Npr"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_798216-MLV73433263473_122023-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-781172472-valvula-freno-de-mano-o-valvula-de-machimbre-npr-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=31f18875-05d0-4ca5-9d76-3a65b507e23d&overlay_label_capability=not_apply&wid=MLV781172472&sid=search",
+          "titulo_origen": "Válvula Freno De Mano O Válvula De Machimbre Npr"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "008",
+      "codigo": "VA-FRE-0006",
+      "marca": "WABCO",
+      "item": "VALVULA DE FRENO MANO F/CARGO",
+      "precio_1_dolares": 27.1,
+      "precio_2_bolivares": 33.87,
+      "precio_usd_venta": 43.36,
+      "precio_bs_venta": 54.19,
+      "carpeta_unificada": "008 - WABCO_VALVULA_DE_FRENO_MANO_F_CARGO",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_964456-MLV49737938443_042022-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-714627195-valvula-de-freno-de-mano-para-ford-cargo-815-1721-wabco-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=81afc15e-2e51-43d8-ba29-eb1514aab0ee&overlay_label_capability=not_apply&wid=MLV714627195&sid=search",
+          "titulo_origen": "Valvula De Freno De Mano Para Ford Cargo 815/ 1721  Wabco"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_720278-MLV86468614705_062025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-865472954-valvula-freno-de-mano-para-cummins-4bt6ford-cargo-8151721-negro-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=81afc15e-2e51-43d8-ba29-eb1514aab0ee&overlay_label_capability=not_apply&wid=MLV865472954&sid=search",
+          "titulo_origen": "Válvula Freno De Mano Para Cummins 4bt/6ford Cargo 815/1721 Negro"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_855399-MLA54051610925_022023-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-739295193-valvula-freno-mano-ford-cargo-815-1721-wabco-original-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=81afc15e-2e51-43d8-ba29-eb1514aab0ee&overlay_label_capability=not_apply&wid=MLV739295193&sid=search",
+          "titulo_origen": "Válvula Freno Mano Ford Cargo 815/ 1721  Wabco Original"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "009",
+      "codigo": "VA-ESP-0010",
+      "marca": "WABCO",
+      "item": "VALVULA DE ESPICHE DOBLE FORD CARGO",
+      "precio_1_dolares": 13.03,
+      "precio_2_bolivares": 16.29,
+      "precio_usd_venta": 20.85,
+      "precio_bs_venta": 26.06,
+      "carpeta_unificada": "009 - WABCO_VALVULA_DE_ESPICHE_DOBLE_FORD_CARGO",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_908112-MLV80887363610_122024-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-757280605-valvula-de-espiche-doble-para-ford-cargo-815-1721-_JM#polycard_client=search-desktop&float_highlight=last_unit&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=458b0100-0082-4ead-b78a-67ac987a22d2&overlay_label_capability=not_apply&wid=MLV757280605&sid=search",
+          "titulo_origen": "Valvula De Espiche Doble Para Ford Cargo 815/ 1721"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_939198-MLV86154548236_062025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-865304220-valvula-de-espiche-doble-ford-cargo-8151721-blanco-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=458b0100-0082-4ead-b78a-67ac987a22d2&overlay_label_capability=not_apply&wid=MLV865304220&sid=search",
+          "titulo_origen": "Válvula De Espiche Doble Ford Cargo 815/1721 Blanco"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_952721-MLV76371367363_052024-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-759671643-valvula-espiche-doble-ford-cargo-1721-815-qr1-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=458b0100-0082-4ead-b78a-67ac987a22d2&overlay_label_capability=not_apply&wid=MLV759671643&sid=search",
+          "titulo_origen": "Valvula Espiche Doble Ford Cargo 1721 815 /qr1"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "010",
+      "codigo": "VA-ESP-0005",
+      "marca": "WABCO",
+      "item": "VALVULA ESPICHE NPR METALICA/PLASTICA",
+      "precio_1_dolares": 19.01,
+      "precio_2_bolivares": 23.77,
+      "precio_usd_venta": 30.42,
+      "precio_bs_venta": 38.03,
+      "carpeta_unificada": "010 - WABCO_VALVULA_ESPICHE_NPR_METALICA_PLASTICA",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_936666-MLV88356967478_072025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-893656294-valvula-de-espiche-plastica-isuzu-npr-4hg1-4hf1-azul-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=aaf16467-e834-4d5b-99e1-6ad2fd323156&overlay_label_capability=not_apply&wid=MLV893656294&sid=search",
+          "titulo_origen": "Válvula De Espiche Plástica Isuzu Npr 4hg1-4hf1 Azul"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_669909-MLV116312285972_092026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-711376942-valvula-espiche-npr-punta-plastica-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=aaf16467-e834-4d5b-99e1-6ad2fd323156&overlay_label_capability=not_apply&wid=MLV711376942&sid=search",
+          "titulo_origen": "Válvula Espiche Npr Punta Plastica"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_853498-MLV70531266694_072023-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-761974736-valvula-de-espiche-plastica-de-npr-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=aaf16467-e834-4d5b-99e1-6ad2fd323156&overlay_label_capability=not_apply&wid=MLV761974736&sid=search",
+          "titulo_origen": "Valvula De Espiche Plastica De Npr"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "011",
+      "codigo": "VA-ESP-0004",
+      "marca": "WABCO",
+      "item": "VALVULA DE ESPICHE NPR METALICA",
+      "precio_1_dolares": 22.29,
+      "precio_2_bolivares": 27.87,
+      "precio_usd_venta": 35.66,
+      "precio_bs_venta": 44.59,
+      "carpeta_unificada": "011 - WABCO_VALVULA_DE_ESPICHE_NPR_METALICA",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_774202-MLV106750992556_022026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-910181314-valvula-espiche-o-reguladora-aire-metal-cargo-815nprjac-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=971f76bc-6813-4e83-be83-e56d43cf1a61&overlay_label_capability=not_apply&wid=MLV910181314&sid=search",
+          "titulo_origen": "Válvula Espiche O Reguladora Aire Metal Cargo 815/npr/jac"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_692729-MLV117699634730_102026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-736667163-valvula-gobernadora-o-espiche-metalica-para-chevrolet-npr-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=971f76bc-6813-4e83-be83-e56d43cf1a61&overlay_label_capability=not_apply&wid=MLV736667163&sid=search",
+          "titulo_origen": "Valvula Gobernadora O Espiche Metálica Para Chevrolet Npr"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_854886-MLV94799885394_102025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-912187982-valvula-espiche-npr-metalica-_JM?searchVariation=185216083708#polycard_client=search-desktop&searchVariation=185216083708&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=971f76bc-6813-4e83-be83-e56d43cf1a61&overlay_label_capability=not_apply&sid=search",
+          "titulo_origen": "Válvula Espiche Npr Metálica"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "012",
+      "codigo": "VA-CIC-0008",
+      "marca": "WABCO",
+      "item": "VALVULA 4 CIRCUITOS CARGO (HORIZONTAL)",
+      "precio_1_dolares": 16.99,
+      "precio_2_bolivares": 21.24,
+      "precio_usd_venta": 27.18,
+      "precio_bs_venta": 33.98,
+      "carpeta_unificada": "012 - WABCO_VALVULA_4_CIRCUITOS_CARGO_HORIZONTAL",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_643237-MLV89213006494_082025-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-903575728-valvula-4-circuitos-cargo-wabco-m22x15-m16x15-_JM?searchVariation=189498332045#polycard_client=search-desktop&searchVariation=189498332045&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=4d01e293-279d-4f92-ba76-ad6c43bddce9&overlay_label_capability=not_apply&sid=search",
+          "titulo_origen": "Válvula 4 Circuitos Cargo Wabco M22x1.5 M16x1.5"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_812302-MLV70416916593_072023-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-760860148-valvula-4-vias-4-circuitos-para-ford-cargo-815-1721-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=4d01e293-279d-4f92-ba76-ad6c43bddce9&overlay_label_capability=not_apply&wid=MLV760860148&sid=search",
+          "titulo_origen": "Valvula 4 Vías, 4 Circuitos Para Ford Cargo 815/ 1721"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_665941-MLV109689691629_032026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-985843042-valvula-4-circuitos-4-tetas-ford-cargo-8151721-original-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=4d01e293-279d-4f92-ba76-ad6c43bddce9&overlay_label_capability=not_apply&wid=MLV985843042&sid=search",
+          "titulo_origen": "Valvula 4 Circuitos   4 Tetas  Ford Cargo 815/1721  Original"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "013",
+      "codigo": "VA-CAB-0012",
+      "marca": "WABCO",
+      "item": "CABLE ELECTRICO DE BATEA 7 POLOS",
+      "precio_1_dolares": 22.07,
+      "precio_2_bolivares": 27.59,
+      "precio_usd_venta": 35.31,
+      "precio_bs_venta": 44.14,
+      "carpeta_unificada": "013 - WABCO_CABLE_ELECTRICO_DE_BATEA_7_POLOS",
+      "fotos": [
+        {
+          "archivo": "foto_01.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_804101-MLV76552527886_052024-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-734615166-cable-electrico-chuto-batea-7-polos-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=1&type=item&tracking_id=192cf65c-ab31-47a1-a119-7366ce236ba9&overlay_label_capability=not_apply&wid=MLV734615166&sid=search",
+          "titulo_origen": "Cable Eléctrico Chuto-batea 7 Polos"
+        },
+        {
+          "archivo": "foto_02.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_635277-MLV120004574874_112026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-1033317166-cable-electrico-7-polos-para-remolques-chuto-batea-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=2&type=item&tracking_id=192cf65c-ab31-47a1-a119-7366ce236ba9&overlay_label_capability=not_apply&wid=MLV1033317166&sid=search",
+          "titulo_origen": "Cable Eléctrico 7 Polos Para Remolques Chuto-batea"
+        },
+        {
+          "archivo": "foto_03.webp",
+          "url_hd": "https://http2.mlstatic.com/D_Q_NP_2X_928975-MLV117424609016_102026-E.webp",
+          "url_publicacion": "https://articulo.mercadolibre.com.ve/MLV-756232627-cable-espiral-para-chuto-y-bateas-7-polos-negro-7-vias-_JM#polycard_client=search-desktop&be_origin=backend&overlay_label=not_apply&search_layout=grid&position=3&type=item&tracking_id=192cf65c-ab31-47a1-a119-7366ce236ba9&overlay_label_capability=not_apply&wid=MLV756232627&sid=search",
+          "titulo_origen": "Cable Espiral Para Chuto Y Bateas 7 Polos Negro (7 Vías)"
+        }
+      ],
+      "error": null
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #111215;
+  --color-surface: #16181D;
+  --color-panel: #1B1E24;
+  --color-panel-hover: #22262E;
+  --color-border-hairline: #282C35;
+  --color-ink-primary: #F4F6F9;
+  --color-ink-secondary: #98A1B0;
+  --color-ink-muted: #6C7585;
+  --color-brand-cyan: #33C6F4;
+  --color-brand-blue: #3E82F7;
+  --color-brand-iris: #7C6AEF;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #111215;
+    color: #F4F6F9;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  /* Custom subtle dark scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #111215;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #282C35;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #363C48;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.brand-gradient-bg {
+  background: linear-gradient(135deg, #33C6F4 0%, #3E82F7 52%, #7C6AEF 100%);
+}
+
+.brand-gradient-text {
+  background: linear-gradient(135deg, #33C6F4 0%, #7C6AEF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@keyframes scanSweep {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(340%);
+    opacity: 0;
+  }
+}
+
+.animate-scan-sweep {
+  animation: scanSweep 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes flashPulse {
+  0% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-scan-flash {
+  animation: flashPulse 450ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-scan-sweep,
+  .animate-scan-flash {
+    animation: none;
+  }
+}
