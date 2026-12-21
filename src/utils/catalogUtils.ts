@@ -875,6 +875,702 @@ if __name__ == "__main__":
   };
 }
 
+export interface FacebookPublishOptions {
+  marca?: string;
+  carpeta_origen?: string;
+  auto_publicar?: boolean;
+  modo_precio?: 'venta' | 'costo';
+  categoria_fb?: string;
+  estado_fb?: 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado';
+  ubicacion_fb?: string;
+  nota_publicacion?: string;
+  limite_por_tanda?: number;
+  pausa_min_seg?: number;
+  pausa_max_seg?: number;
+  redondear_precio?: boolean;
+  factor_venta?: number;
+}
+
+export function buildFacebookScriptFilename(marca: string, suffix = ''): string {
+  const cleanMarca = normalizeToken(marca || 'TODAS') || 'TODAS';
+  const cleanSuffix = suffix ? `_${normalizeToken(suffix)}` : '';
+  return `publicar_fb_${cleanMarca.toLowerCase()}${cleanSuffix.toLowerCase()}.py`;
+}
+
+/**
+ * Generates a standalone Python + Playwright script (Step 5) that reads the
+ * ordered folders created by Step 4 (`publicaciones por publicar/<MARCA>/...`),
+ * opens Facebook Marketplace with a persistent Chrome profile (user logs in once),
+ * uploads photos, fills title/price/category/condition/description, logs progress
+ * to `publicados_fb.json` to avoid duplicates, and either pauses for review or
+ * auto-publishes with human-paced delays.
+ */
+export function buildFacebookMarketplaceScript(options: FacebookPublishOptions = {}): {
+  pythonCode: string;
+  filename: string;
+} {
+  const marcaFiltro = (options.marca ?? 'TODAS').trim() || 'TODAS';
+  const carpetaOrigen = options.carpeta_origen?.trim() || 'publicaciones por publicar';
+  const autoPublicar = Boolean(options.auto_publicar);
+  const modoPrecio = options.modo_precio === 'costo' ? 'costo' : 'venta';
+  const categoriaFb = options.categoria_fb?.trim() || 'Autopartes y accesorios';
+  const estadoFb = options.estado_fb || 'Nuevo';
+  const ubicacionFb = options.ubicacion_fb?.trim() || '';
+  const notaPublicacion =
+    options.nota_publicacion?.trim() ||
+    'Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.';
+  const limite = Math.max(1, Math.min(200, Math.round(options.limite_por_tanda ?? 10)));
+  const pausaMin = Math.max(5, Math.min(300, Math.round(options.pausa_min_seg ?? 25)));
+  const pausaMax = Math.max(pausaMin + 5, Math.min(600, Math.round(options.pausa_max_seg ?? 55)));
+  const redondear = options.redondear_precio !== false;
+  const factorVenta =
+    Number.isFinite(options.factor_venta) && (options.factor_venta ?? 0) > 0
+      ? Number(options.factor_venta)
+      : 1.6;
+
+  const filename = buildFacebookScriptFilename(marcaFiltro);
+  const safeMarcaDoc = marcaFiltro.replace(/"""/g, "'''");
+
+  const pythonCode = `# -*- coding: utf-8 -*-
+"""
+TwoStock — Paso 5: Automatización de publicaciones en Facebook Marketplace.
+Filtro de marca: ${safeMarcaDoc}
+Carpeta origen: ${carpetaOrigen.replace(/"""/g, "'''")}
+Modo inicial: ${autoPublicar ? 'AUTO-PUBLICAR' : 'REVISAR ANTES DE PUBLICAR (recomendado)'}
+
+Instalación (una sola vez en tu PC):
+  pip install playwright pillow
+  playwright install chromium
+
+Uso recomendado:
+  1) Simular primero (no abre navegador, verifica carpetas, precios y fotos):
+       python ${filename} --dry-run
+
+  2) Ejecutar (la 1ra vez inicias sesión en Facebook en la ventana que se abre;
+     las siguientes veces recuerda tu sesión automáticamente):
+       python ${filename}
+
+Opciones útiles:
+  python ${filename} --marca WABCO --limite 5
+  python ${filename} --solo-llenar        # llena todo y te pide ENTER para continuar
+  python ${filename} --auto-publicar      # hace clic en Siguiente / Publicar solo
+  python ${filename} --carpeta "ruta/a/publicaciones por publicar"
+  python ${filename} --forzar             # vuelve a procesar carpetas ya publicadas
+
+Nota: nunca guarda tu contraseña. Usa un perfil local de navegador en 'perfil_fb_twostock/'
+y lleva registro en 'publicados_fb.json' para no duplicar anuncios.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import re
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+CARPETA_ORIGEN = Path(${escapePythonString(carpetaOrigen)})
+FILTRO_MARCA_INICIAL = ${escapePythonString(marcaFiltro === 'TODAS' ? '' : marcaFiltro)}
+AUTO_PUBLICAR_INICIAL = ${autoPublicar ? 'True' : 'False'}
+MODO_PRECIO = ${escapePythonString(modoPrecio)}  # "venta" o "costo"
+REDONDEAR_PRECIO = ${redondear ? 'True' : 'False'}
+FACTOR_VENTA = ${factorVenta}
+
+CATEGORIA_FB = ${escapePythonString(categoriaFb)}
+ESTADO_FB = ${escapePythonString(estadoFb)}
+UBICACION_FB = ${escapePythonString(ubicacionFb)}
+NOTA_PUBLICACION = ${escapePythonString(notaPublicacion)}
+
+LIMITE_POR_TANDA = ${limite}
+PAUSA_MIN_SEG = ${pausaMin}
+PAUSA_MAX_SEG = ${pausaMax}
+
+PERFIL_CHROME = Path("perfil_fb_twostock")
+ARCHIVO_REGISTRO = Path("publicados_fb.json")
+CARPETA_ERRORES = Path("errores_fb")
+URL_CREAR_ITEM = "https://www.facebook.com/marketplace/create/item"
+EXT_IMAGENES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def leer_arg(args: list[str], bandera: str) -> str | None:
+    for i, a in enumerate(args):
+        if a == bandera and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(bandera + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def cargar_registro() -> dict:
+    if not ARCHIVO_REGISTRO.is_file():
+        return {}
+    try:
+        data = json.loads(ARCHIVO_REGISTRO.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def guardar_registro(registro: dict) -> None:
+    ARCHIVO_REGISTRO.write_text(
+        json.dumps(registro, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def extraer_numero(valor) -> float | None:
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, (int, float)):
+        return float(valor)
+    limpio = str(valor).strip().replace("$", "").replace(",", ".")
+    m = re.search(r"\\d+(?:\\.\\d+)?", limpio)
+    return float(m.group(0)) if m else None
+
+
+def formatear_precio_fb(valor: float) -> str:
+    if REDONDEAR_PRECIO:
+        return str(max(1, round(valor)))
+    txt = f"{valor:.2f}"
+    return txt[:-3] if txt.endswith(".00") else txt
+
+
+def parsear_info_txt(ruta: Path) -> dict:
+    datos: dict = {}
+    try:
+        lineas = ruta.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return datos
+    for linea in lineas:
+        if ":" not in linea:
+            continue
+        clave, valor = linea.split(":", 1)
+        c = clave.strip().upper()
+        v = valor.strip()
+        if c == "TITULO":
+            datos["titulo"] = v
+        elif c == "MARCA":
+            datos["marca"] = v
+        elif c == "CODIGO":
+            datos["codigo"] = v
+        elif "PRECIO 1 ($ COSTO)" in c:
+            datos["precio_1_dolares"] = extraer_numero(v)
+        elif "PRECIO 1 ($ VENTA)" in c:
+            datos["precio_1_venta_usd"] = extraer_numero(v)
+        elif "PRECIO 2 (BS COSTO)" in c:
+            datos["precio_2_bolivares"] = extraer_numero(v)
+        elif "PRECIO 2 (BS VENTA)" in c:
+            datos["precio_2_venta_bs"] = extraer_numero(v)
+    return datos
+
+
+def cargar_publicacion_carpeta(carpeta: Path, base: Path) -> dict | None:
+    fotos = sorted(
+        p for p in carpeta.iterdir()
+        if p.is_file() and p.suffix.lower() in EXT_IMAGENES
+    )
+    datos_json = carpeta / "datos.json"
+    info_txt = carpeta / "info.txt"
+
+    if not datos_json.is_file() and not info_txt.is_file():
+        return None
+
+    datos: dict = {}
+    if datos_json.is_file():
+        try:
+            datos = json.loads(datos_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            datos = {}
+
+    if not datos and info_txt.is_file():
+        datos = parsear_info_txt(info_txt)
+
+    titulo = str(datos.get("titulo") or datos.get("item") or carpeta.name).strip()
+    marca = str(datos.get("marca") or carpeta.parent.name).strip()
+    codigo = str(datos.get("codigo") or "").strip()
+
+    precio_costo = extraer_numero(datos.get("precio_1_dolares"))
+    precio_venta = extraer_numero(
+        datos.get("precio_1_venta_usd") or datos.get("precio_usd_venta")
+    )
+    if precio_venta is None and precio_costo is not None:
+        precio_venta = round(precio_costo * FACTOR_VENTA, 2)
+
+    precio_elegido = (
+        precio_costo if MODO_PRECIO == "costo" and precio_costo is not None else precio_venta
+    )
+    if precio_elegido is None:
+        precio_elegido = precio_costo if precio_costo is not None else 0.0
+
+    titulo_fb = f"{titulo} ({marca})" if marca and marca.upper() not in titulo.upper() else titulo
+    titulo_fb = titulo_fb[:95].strip()
+
+    partes_desc = [titulo_fb]
+    if codigo:
+        partes_desc.append(f"Código: {codigo}")
+    if precio_elegido > 0:
+        partes_desc.append(f"Precio ref.: \${precio_elegido:.2f}")
+    if NOTA_PUBLICACION:
+        partes_desc.append("")
+        partes_desc.append(NOTA_PUBLICACION)
+
+    rel_key = str(carpeta.relative_to(base)).replace("\\\\", "/")
+    return {
+        "key": rel_key,
+        "carpeta": carpeta,
+        "marca": marca,
+        "codigo": codigo,
+        "titulo": titulo_fb,
+        "precio": precio_elegido,
+        "precio_fb": formatear_precio_fb(precio_elegido) if precio_elegido > 0 else "",
+        "descripcion": "\\n".join(partes_desc),
+        "fotos": fotos,
+    }
+
+
+def descubrir_carpetas(base: Path, filtro_marca: str) -> list[dict]:
+    if not base.is_dir():
+        raise FileNotFoundError(
+            f"No existe la carpeta de origen: {base.resolve()}. "
+            "Ejecuta primero el script del Paso 4 (organizar_*.py)."
+        )
+
+    candidatas: set[Path] = set()
+    for marcador in ("datos.json", "info.txt"):
+        for archivo in base.rglob(marcador):
+            candidatas.add(archivo.parent)
+
+    filtro_up = filtro_marca.strip().upper()
+    items: list[dict] = []
+    for carpeta in sorted(candidatas, key=lambda p: str(p).lower()):
+        pub = cargar_publicacion_carpeta(carpeta, base)
+        if not pub:
+            continue
+        if filtro_up and filtro_up != "TODAS":
+            marca_match = pub["marca"].upper() == filtro_up
+            ruta_match = filtro_up in pub["key"].upper().split("/")
+            if not (marca_match or ruta_match):
+                continue
+        items.append(pub)
+    return items
+
+
+def preparar_fotos_compatibles(fotos: list[Path], tmp_dir: Path) -> list[str]:
+    """Convierte .webp a .jpg si Pillow está instalado para mayor compatibilidad con FB."""
+    try:
+        from PIL import Image
+        tiene_pil = True
+    except ImportError:
+        tiene_pil = False
+
+    rutas: list[str] = []
+    for idx, foto in enumerate(fotos[:10], start=1):
+        if foto.suffix.lower() == ".webp" and tiene_pil:
+            salida = tmp_dir / f"fb_foto_{idx:02d}.jpg"
+            try:
+                with Image.open(foto) as im:
+                    im.convert("RGB").save(salida, "JPEG", quality=92)
+                rutas.append(str(salida))
+                continue
+            except OSError:
+                pass
+        rutas.append(str(foto.resolve()))
+    return rutas
+
+
+def pausa_humana(a: float = 0.7, b: float = 1.6) -> None:
+    time.sleep(random.uniform(a, b))
+
+
+def localizar_primero(page, selectores: list[str], timeout_ms: int = 8000):
+    fin = time.time() + (timeout_ms / 1000.0)
+    while time.time() < fin:
+        for sel in selectores:
+            loc = page.locator(sel)
+            try:
+                if loc.count() > 0 and loc.first.is_visible():
+                    return loc.first
+            except Exception:
+                continue
+        time.sleep(0.35)
+    return None
+
+
+def llenar_campo(page, selectores: list[str], valor: str, nombre: str) -> bool:
+    if not valor:
+        return True
+    campo = localizar_primero(page, selectores, timeout_ms=7000)
+    if not campo:
+        print(f"   ⚠ No se encontró el campo '{nombre}'. Complétalo manualmente.")
+        return False
+    campo.click()
+    pausa_humana(0.25, 0.5)
+    campo.fill(valor)
+    pausa_humana(0.4, 0.9)
+    return True
+
+
+def elegir_opcion_menu(page, selectores_menu: list[str], textos_objetivo: list[str], nombre: str) -> bool:
+    combo = localizar_primero(page, selectores_menu, timeout_ms=6000)
+    if not combo:
+        print(f"   ⚠ No se encontró el menú '{nombre}'. Selecciónalo manualmente.")
+        return False
+    combo.click()
+    pausa_humana(0.5, 1.0)
+    for txt in textos_objetivo:
+        patron = re.compile(re.escape(txt), re.IGNORECASE)
+        opcion = page.get_by_role("option", name=patron)
+        try:
+            if opcion.count() > 0 and opcion.first.is_visible():
+                opcion.first.click()
+                pausa_humana(0.4, 0.8)
+                return True
+        except Exception:
+            pass
+        fallback = page.locator(f'div[role="menuitem"]:has-text("{txt}"), span:has-text("{txt}")')
+        try:
+            if fallback.count() > 0 and fallback.last.is_visible():
+                fallback.last.click()
+                pausa_humana(0.4, 0.8)
+                return True
+        except Exception:
+            pass
+    try:
+        page.keyboard.press("Escape")
+    except Exception:
+        pass
+    print(f"   ⚠ No se pudo auto-elegir '{nombre}' ({textos_objetivo[0]}). Elígelo manualmente.")
+    return False
+
+
+def esperar_sesion_fb(page) -> None:
+    page.goto(URL_CREAR_ITEM, wait_until="domcontentloaded", timeout=60000)
+    pausa_humana(2.0, 3.5)
+    if "login" in page.url.lower() or page.locator('input[name="pass"]').count() > 0:
+        print("\\n🔐 Inicia sesión en Facebook en la ventana del navegador que se abrió.")
+        input("   Cuando ya veas Facebook Marketplace, pulsa ENTER aquí para continuar... ")
+        page.goto(URL_CREAR_ITEM, wait_until="domcontentloaded", timeout=60000)
+        pausa_humana(2.0, 3.0)
+
+
+def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
+    """Devuelve 'publicado', 'omitido' o 'salir'."""
+    page.goto(URL_CREAR_ITEM, wait_until="domcontentloaded", timeout=60000)
+    pausa_humana(2.2, 3.6)
+
+    with tempfile.TemporaryDirectory(prefix="twostock_fb_") as tmp:
+        rutas_fotos = preparar_fotos_compatibles(pub["fotos"], Path(tmp))
+        if rutas_fotos:
+            input_fotos = page.locator('input[type="file"][accept*="image"]').first
+            try:
+                input_fotos.set_input_files(rutas_fotos, timeout=15000)
+                print(f"   📷 {len(rutas_fotos)} fotos cargadas")
+                pausa_humana(2.2, 3.8)
+            except Exception as exc:
+                print(f"   ⚠ No se pudieron subir las fotos automáticamente: {exc}")
+        else:
+            print("   ⚠ Esta carpeta no tiene imágenes.")
+
+        llenar_campo(
+            page,
+            [
+                'label:has-text("Título") input',
+                'label:has-text("Title") input',
+                'input[aria-label*="Título"]',
+                'input[aria-label*="Title"]',
+            ],
+            pub["titulo"],
+            "Título",
+        )
+
+        llenar_campo(
+            page,
+            [
+                'label:has-text("Precio") input',
+                'label:has-text("Price") input',
+                'input[aria-label*="Precio"]',
+                'input[aria-label*="Price"]',
+            ],
+            pub["precio_fb"],
+            "Precio",
+        )
+
+        opciones_categoria = [
+            CATEGORIA_FB,
+            "Autopartes",
+            "Piezas y accesorios",
+            "Auto parts",
+            "Vehicle parts",
+        ]
+        elegir_opcion_menu(
+            page,
+            [
+                'label:has-text("Categoría")',
+                'label:has-text("Category")',
+                '[role="combobox"]:has-text("Categoría")',
+                '[role="combobox"]:has-text("Category")',
+            ],
+            opciones_categoria,
+            "Categoría",
+        )
+
+        opciones_estado = [ESTADO_FB]
+        if ESTADO_FB == "Nuevo":
+            opciones_estado.append("New")
+        elif "Como nuevo" in ESTADO_FB:
+            opciones_estado.append("Used - Like New")
+        else:
+            opciones_estado.append("Used - Good")
+
+        elegir_opcion_menu(
+            page,
+            [
+                'label:has-text("Estado")',
+                'label:has-text("Condition")',
+                '[role="combobox"]:has-text("Estado")',
+                '[role="combobox"]:has-text("Condition")',
+            ],
+            opciones_estado,
+            "Estado",
+        )
+
+        llenar_campo(
+            page,
+            [
+                'label:has-text("Descripción") textarea',
+                'label:has-text("Description") textarea',
+                'textarea[aria-label*="Descripción"]',
+                'textarea[aria-label*="Description"]',
+            ],
+            pub["descripcion"],
+            "Descripción",
+        )
+
+        if UBICACION_FB:
+            campo_ubi = localizar_primero(
+                page,
+                [
+                    'label:has-text("Ubicación") input',
+                    'label:has-text("Location") input',
+                    'input[aria-label*="Ubicación"]',
+                    'input[aria-label*="Location"]',
+                ],
+                timeout_ms=5000,
+            )
+            if campo_ubi:
+                campo_ubi.click()
+                campo_ubi.fill(UBICACION_FB)
+                pausa_humana(1.4, 2.2)
+                primera_opcion = page.locator('[role="option"]').first
+                try:
+                    if primera_opcion.is_visible():
+                        primera_opcion.click()
+                        pausa_humana(0.5, 0.9)
+                except Exception:
+                    pass
+
+        if not auto_publicar:
+            print(f"\\n   ✋ Revisa el anuncio en el navegador ({pub['titulo']} | \${pub['precio_fb']}).")
+            print("   Pulsa Publicar en Facebook si todo está bien.")
+            resp = input("   [ENTER] = marcar publicado y seguir | [s] = saltar | [q] = salir: ").strip().lower()
+            if resp == "q":
+                return "salir"
+            if resp == "s":
+                return "omitido"
+            return "publicado"
+
+        # Flujo automático: Siguiente (si aparece) -> Publicar
+        for _ in range(2):
+            btn_sig = localizar_primero(
+                page,
+                [
+                    'div[aria-label="Siguiente"][role="button"]',
+                    'div[aria-label="Next"][role="button"]',
+                    'button:has-text("Siguiente")',
+                    'button:has-text("Next")',
+                ],
+                timeout_ms=4000,
+            )
+            if btn_sig and not btn_sig.get_attribute("aria-disabled") == "true":
+                btn_sig.click()
+                pausa_humana(1.8, 3.0)
+            else:
+                break
+
+        btn_pub = localizar_primero(
+            page,
+            [
+                'div[aria-label="Publicar"][role="button"]',
+                'div[aria-label="Publish"][role="button"]',
+                'button:has-text("Publicar")',
+                'button:has-text("Publish")',
+            ],
+            timeout_ms=10000,
+        )
+        if not btn_pub:
+            raise RuntimeError("No se encontró el botón 'Publicar'. Verifica categoría o sesión.")
+        if btn_pub.get_attribute("aria-disabled") == "true":
+            raise RuntimeError("El botón 'Publicar' está deshabilitado (falta un campo obligatorio).")
+
+        btn_pub.click()
+        pausa_humana(4.5, 7.0)
+        return "publicado"
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    dry_run = "--dry-run" in args
+    forzar = "--forzar" in args
+
+    auto_publicar = AUTO_PUBLICAR_INICIAL
+    if "--auto-publicar" in args:
+        auto_publicar = True
+    if "--solo-llenar" in args:
+        auto_publicar = False
+
+    carpeta_arg = leer_arg(args, "--carpeta")
+    base = Path(carpeta_arg) if carpeta_arg else CARPETA_ORIGEN
+
+    marca_arg = leer_arg(args, "--marca")
+    filtro_marca = marca_arg if marca_arg is not None else FILTRO_MARCA_INICIAL
+
+    limite_arg = leer_arg(args, "--limite")
+    limite = int(limite_arg) if limite_arg and limite_arg.isdigit() else LIMITE_POR_TANDA
+
+    todos = descubrir_carpetas(base, filtro_marca)
+    registro = cargar_registro()
+
+    pendientes = [
+        p for p in todos
+        if forzar or registro.get(p["key"], {}).get("estado") != "publicado"
+    ]
+    tanda = pendientes[:limite]
+
+    print(f"📂 Origen: {base.resolve()}")
+    print(f"📋 Carpetas detectadas: {len(todos)} | Pendientes: {len(pendientes)} | Esta tanda: {len(tanda)}")
+    print(f"⚙ Modo: {'AUTO-PUBLICAR' if auto_publicar else 'REVISAR ANTES DE PUBLICAR'} | Precio: {MODO_PRECIO}")
+
+    if not tanda:
+        print("✅ No hay carpetas pendientes por publicar. Usa --forzar para reprocesar.")
+        return
+
+    if dry_run:
+        print("\\n--- SIMULACIÓN (--dry-run) ---")
+        for i, p in enumerate(tanda, start=1):
+            print(f"[{i:02d}] {p['titulo']} | \${p['precio_fb']} | {len(p['fotos'])} fotos | {p['key']}")
+        print("\\nSimulación completada. Ejecuta sin --dry-run para abrir el navegador.")
+        return
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print(
+            "\\n❌ Falta instalar Playwright. Ejecuta primero:\\n"
+            "   pip install playwright pillow\\n"
+            "   playwright install chromium"
+        )
+        sys.exit(1)
+
+    CARPETA_ERRORES.mkdir(parents=True, exist_ok=True)
+    PERFIL_CHROME.mkdir(parents=True, exist_ok=True)
+
+    publicados = 0
+    omitidos = 0
+    errores = 0
+
+    with sync_playwright() as p:
+        launch_kwargs = {
+            "user_data_dir": str(PERFIL_CHROME.resolve()),
+            "headless": False,
+            "viewport": {"width": 1366, "height": 900},
+            "args": ["--disable-blink-features=AutomationControlled"],
+            "locale": "es-VE",
+        }
+        try:
+            context = p.chromium.launch_persistent_context(channel="chrome", **launch_kwargs)
+        except Exception:
+            context = p.chromium.launch_persistent_context(**launch_kwargs)
+
+        page = context.pages[0] if context.pages else context.new_page()
+        try:
+            esperar_sesion_fb(page)
+
+            for idx, pub in enumerate(tanda, start=1):
+                print(f"\\n▶ [{idx}/{len(tanda)}] {pub['titulo']} — \${pub['precio_fb']} ({pub['key']})")
+                try:
+                    resultado = publicar_item(page, pub, auto_publicar=auto_publicar)
+                    if resultado == "salir":
+                        print("⏹ Detenido por el usuario.")
+                        break
+                    if resultado == "omitido":
+                        omitidos += 1
+                        registro[pub["key"]] = {
+                            "estado": "omitido",
+                            "codigo": pub["codigo"],
+                            "titulo": pub["titulo"],
+                            "precio": pub["precio"],
+                            "fecha": datetime.now().isoformat(timespec="seconds"),
+                        }
+                        guardar_registro(registro)
+                        continue
+
+                    publicados += 1
+                    registro[pub["key"]] = {
+                        "estado": "publicado",
+                        "codigo": pub["codigo"],
+                        "marca": pub["marca"],
+                        "titulo": pub["titulo"],
+                        "precio": pub["precio"],
+                        "fotos": len(pub["fotos"]),
+                        "fecha": datetime.now().isoformat(timespec="seconds"),
+                    }
+                    guardar_registro(registro)
+                    print(f"   ✅ Registrado como publicado en {ARCHIVO_REGISTRO}")
+
+                    if idx < len(tanda):
+                        espera = random.randint(PAUSA_MIN_SEG, PAUSA_MAX_SEG)
+                        print(f"   ⏳ Pausa de seguridad ({espera}s) antes del siguiente...")
+                        time.sleep(espera)
+
+                except KeyboardInterrupt:
+                    print("\\n⏹ Interrumpido por el usuario. Tu progreso quedó guardado.")
+                    break
+                except Exception as exc:
+                    errores += 1
+                    print(f"   ❌ Error en {pub['key']}: {exc}")
+                    captura = CARPETA_ERRORES / f"error_{idx:03d}.png"
+                    try:
+                        page.screenshot(path=str(captura), full_page=True)
+                        print(f"   🖼 Captura guardada en {captura}")
+                    except Exception:
+                        pass
+                    registro[pub["key"]] = {
+                        "estado": "error",
+                        "codigo": pub["codigo"],
+                        "titulo": pub["titulo"],
+                        "error": str(exc),
+                        "fecha": datetime.now().isoformat(timespec="seconds"),
+                    }
+                    guardar_registro(registro)
+        finally:
+            context.close()
+
+    print(
+        f"\\n🏁 Resumen: {publicados} publicados, {omitidos} omitidos, "
+        f"{errores} errores | Log: {ARCHIVO_REGISTRO.resolve()}"
+    )
+
+
+if __name__ == "__main__":
+    main()
+`;
+
+  return { pythonCode, filename };
+}
+
 export function buildBrandStats(items: CatalogItem[]): { marca: string; count: number; avgP1: number; lowStock: number }[] {
   const map = new Map<string, { count: number; sumP1: number; lowStock: number }>();
   for (const it of items) {
@@ -893,3 +1589,4 @@ export function buildBrandStats(items: CatalogItem[]): { marca: string; count: n
     }))
     .sort((a, b) => b.count - a.count);
 }
+

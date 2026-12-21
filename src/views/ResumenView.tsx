@@ -19,16 +19,21 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
-import type { NavSection } from '../types/catalog';
+import type { ExportOutputTab, NavSection } from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
 import { buildBrandStats, compareCatalogs, formatDateTimeEs } from '../utils/catalogUtils';
 
 interface ResumenViewProps {
   onNavigate: (section: NavSection) => void;
   onSelectBrandInCatalog: (marca: string) => void;
+  onOpenExportTab: (tab: ExportOutputTab) => void;
 }
 
-export const ResumenView: React.FC<ResumenViewProps> = ({ onNavigate, onSelectBrandInCatalog }) => {
+export const ResumenView: React.FC<ResumenViewProps> = ({
+  onNavigate,
+  onSelectBrandInCatalog,
+  onOpenExportTab,
+}) => {
   const { activeSnapshot, previousSnapshot, snapshots, publishQueue, settings, setActiveSnapshotId } = useCatalog();
 
   const brandStats = useMemo(() => buildBrandStats(activeSnapshot.items), [activeSnapshot.items]);
@@ -78,21 +83,32 @@ export const ResumenView: React.FC<ResumenViewProps> = ({ onNavigate, onSelectBr
         </div>
       </div>
 
-      {/* 4-Step Workflow */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 5-Step Workflow */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {[
-          { step: '1', title: 'Cargar PDF', desc: 'Sube la lista del proveedor', nav: 'cargar_pdf' as NavSection },
-          { step: '2', title: 'Extraer datos', desc: `${activeSnapshot.totalItems} ítems · ${activeSnapshot.marcas.length} marcas`, nav: 'catalogo' as NavSection },
-          { step: '3', title: 'Script JS (ML)', desc: 'Saca 3 fotos en un JSON', nav: 'exportar_json' as NavSection },
-          { step: '4', title: 'Python carpetas', desc: 'Ordena fotos, título y precio 1', nav: 'por_publicar' as NavSection },
+          { step: '1', title: 'Cargar PDF', desc: 'Sube la lista del proveedor', onClick: () => onNavigate('cargar_pdf') },
+          { step: '2', title: 'Extraer datos', desc: `${activeSnapshot.totalItems} ítems · ${activeSnapshot.marcas.length} marcas`, onClick: () => onNavigate('catalogo') },
+          { step: '3', title: 'Script JS (ML)', desc: 'Saca 3 fotos en un JSON', onClick: () => onOpenExportTab('script') },
+          { step: '4', title: 'Python carpetas', desc: 'Ordena fotos, título y precio 1', onClick: () => onOpenExportTab('python') },
+          { step: '5', title: 'Publicar en FB', desc: 'Automatiza FB Marketplace', highlight: true, onClick: () => onOpenExportTab('fb') },
         ].map((item) => (
           <button
             key={item.step}
             type="button"
-            onClick={() => onNavigate(item.nav)}
-            className="text-left bg-[#16181D] border border-[#282C35] hover:border-[#33C6F4]/60 rounded-xl p-4 transition-colors flex items-start gap-3"
+            onClick={item.onClick}
+            className={`text-left rounded-xl p-4 transition-colors flex items-start gap-3 border ${
+              item.highlight
+                ? 'bg-[#171C24] border-[#33C6F4]/50 hover:border-[#33C6F4]'
+                : 'bg-[#16181D] border-[#282C35] hover:border-[#33C6F4]/60'
+            }`}
           >
-            <span className="font-mono text-[12px] font-semibold text-[#33C6F4] bg-[#111215] border border-[#282C35] rounded-md w-7 h-7 flex items-center justify-center shrink-0">
+            <span
+              className={`font-mono text-[12px] font-semibold rounded-md w-7 h-7 flex items-center justify-center shrink-0 ${
+                item.highlight
+                  ? 'brand-gradient-bg text-[#0B0D11]'
+                  : 'text-[#33C6F4] bg-[#111215] border border-[#282C35]'
+              }`}
+            >
               {item.step}
             </span>
             <div className="min-w-0">

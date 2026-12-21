@@ -11,11 +11,13 @@ import {
   Download,
   ImageOff,
   Terminal,
+  Store,
   X,
 } from 'lucide-react';
 import type { PublishQueueEntry, PublishStatus } from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
 import {
+  buildFacebookMarketplaceScript,
   buildMarketplaceCopy,
   buildPythonScript,
   downloadTextFile,
@@ -60,7 +62,14 @@ export const PorPublicarView: React.FC = () => {
   const [brandFilter, setBrandFilter] = useState('TODAS');
   const [search, setSearch] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [pyModal, setPyModal] = useState<{ code: string; filename: string; count: number } | null>(null);
+  const [pyModal, setPyModal] = useState<{
+    kind: 'folders' | 'fb';
+    code: string;
+    filename: string;
+    count: number;
+  } | null>(null);
+  const [fbAuto, setFbAuto] = useState(false);
+  const [fbPriceMode, setFbPriceMode] = useState<'venta' | 'costo'>('venta');
 
   const brands = useMemo(
     () => [...new Set(publishQueue.map((q) => q.marca))].sort(),
@@ -152,7 +161,20 @@ export const PorPublicarView: React.FC = () => {
     const { pythonCode, filename, count } = buildPythonScript(payload, {
       carpeta_destino: settings.carpetaDestinoNombre,
     });
-    setPyModal({ code: pythonCode, filename, count });
+    setPyModal({ kind: 'folders', code: pythonCode, filename, count });
+  };
+
+  const openFacebookModal = (autoPublicar = fbAuto, modoPrecio: 'venta' | 'costo' = fbPriceMode) => {
+    const marca = brandFilter === 'TODAS' ? 'TODAS' : brandFilter;
+    const { pythonCode, filename } = buildFacebookMarketplaceScript({
+      marca,
+      carpeta_origen: settings.carpetaDestinoNombre,
+      auto_publicar: autoPublicar,
+      modo_precio: modoPrecio,
+      nota_publicacion: settings.notaPublicacion,
+      factor_venta: settings.factorVenta,
+    });
+    setPyModal({ kind: 'fb', code: pythonCode, filename, count: filtered.length });
   };
 
   const handleDownloadFolderManifest = () => {
@@ -202,15 +224,23 @@ export const PorPublicarView: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40"
           >
             <Terminal className="w-3.5 h-3.5" />
-            <span>Generar .py</span>
+            <span>Paso 4 (.py)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openFacebookModal()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+          >
+            <Store className="w-3.5 h-3.5 stroke-[2.3]" />
+            <span>Paso 5: Publicar FB</span>
           </button>
           <button
             type="button"
             onClick={handleExportQueueJson}
             disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] disabled:opacity-40"
           >
-            <Download className="w-3.5 h-3.5 stroke-[2.3]" />
+            <Download className="w-3.5 h-3.5 text-[#33C6F4]" />
             <span>Exportar JSON</span>
           </button>
         </div>
@@ -445,12 +475,18 @@ export const PorPublicarView: React.FC = () => {
           <div className="relative z-10 w-full max-w-4xl max-h-[86vh] bg-[#16181D] border border-[#2F3440] rounded-xl flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-3.5 border-b border-[#282C35] flex items-center justify-between gap-3 bg-[#1B1E24]">
               <div className="flex items-center gap-2 min-w-0">
-                <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />
+                {pyModal.kind === 'fb' ? (
+                  <Store className="w-4 h-4 text-[#33C6F4] shrink-0" />
+                ) : (
+                  <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />
+                )}
                 <span className="font-mono text-[13px] text-[#F4F6F9] truncate">
                   {pyModal.filename}
                 </span>
                 <span className="text-[12px] text-[#8E97A6] tabular-nums shrink-0">
-                  ({pyModal.count} publicaciones)
+                  {pyModal.kind === 'fb'
+                    ? '(Paso 5 · Playwright)'
+                    : `(${pyModal.count} publicaciones)`}
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -487,6 +523,40 @@ export const PorPublicarView: React.FC = () => {
                 </button>
               </div>
             </div>
+            {pyModal.kind === 'fb' && (
+              <div className="px-5 py-3 bg-[#111215] border-b border-[#232730] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#98A1B0]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fbAuto}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setFbAuto(checked);
+                        openFacebookModal(checked, fbPriceMode);
+                      }}
+                      className="accent-[#33C6F4]"
+                    />
+                    <span className="text-[#D2D7E0]">Auto-publicar sin pausa manual</span>
+                  </label>
+                  <select
+                    value={fbPriceMode}
+                    onChange={(e) => {
+                      const mode = e.target.value === 'costo' ? 'costo' : 'venta';
+                      setFbPriceMode(mode);
+                      openFacebookModal(fbAuto, mode);
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#1B1E24] border border-[#2C313C] text-[#F4F6F9] text-[12px]"
+                  >
+                    <option value="venta">Precio 1 Venta ($)</option>
+                    <option value="costo">Precio 1 Costo ($)</option>
+                  </select>
+                </div>
+                <div className="font-mono text-[11.5px] text-[#33C6F4]">
+                  pip install playwright pillow &amp;&amp; playwright install chromium
+                </div>
+              </div>
+            )}
             <pre className="p-4 text-[12px] font-mono text-[#C8D0DC] overflow-auto bg-[#111215] leading-relaxed flex-1">
               {pyModal.code}
             </pre>

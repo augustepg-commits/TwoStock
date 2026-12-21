@@ -7,6 +7,8 @@ export type NavSection =
   | 'por_publicar'
   | 'ajustes';
 
+export type ExportOutputTab = 'script' | 'json' | 'python' | 'fb';
+
 export interface CatalogItem {
   itemNumber: number;
   codigo: string;

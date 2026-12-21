@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileJson2,
   FileCode2,
@@ -9,12 +9,14 @@ import {
   Upload,
   FolderPlus,
   AlertTriangle,
+  Store,
 } from 'lucide-react';
-import type { CatalogItem, EnrichedCatalogJson, NavSection } from '../types/catalog';
+import type { CatalogItem, EnrichedCatalogJson, ExportOutputTab, NavSection } from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
 import {
   buildExportFilename,
   buildExportJson,
+  buildFacebookMarketplaceScript,
   buildPythonFilename,
   buildPythonScript,
   buildScraperFilename,
@@ -26,12 +28,17 @@ import { REFERENCE_WABCO_JSON_URL } from '../data/initialCatalogData';
 
 interface ExportarJsonViewProps {
   onNavigate: (section: NavSection) => void;
+  initialTab?: ExportOutputTab;
+  onClearInitialTab?: () => void;
 }
 
 type ExportScope = 'todos' | 'nuevos' | 'cambios' | 'con_fotos';
-type OutputTab = 'script' | 'json' | 'python';
 
-export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }) => {
+export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
+  onNavigate,
+  initialTab,
+  onClearInitialTab,
+}) => {
   const {
     snapshots,
     activeSnapshot,
@@ -50,9 +57,27 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
   const [scope, setScope] = useState<ExportScope>('todos');
   const [factor, setFactor] = useState<number>(settings.factorVenta);
   const [fotosPorItem, setFotosPorItem] = useState<number>(3);
-  const [outputTab, setOutputTab] = useState<OutputTab>('script');
-  const [copiedKey, setCopiedKey] = useState<OutputTab | null>(null);
+  const [outputTab, setOutputTab] = useState<ExportOutputTab>(initialTab ?? 'script');
+  const [copiedKey, setCopiedKey] = useState<ExportOutputTab | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+
+  // Step 5 (Facebook Marketplace) options
+  const [fbAutoPublicar, setFbAutoPublicar] = useState<boolean>(false);
+  const [fbModoPrecio, setFbModoPrecio] = useState<'venta' | 'costo'>('venta');
+  const [fbCategoria, setFbCategoria] = useState<string>('Autopartes y accesorios');
+  const [fbEstado, setFbEstado] = useState<'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado'>('Nuevo');
+  const [fbUbicacion, setFbUbicacion] = useState<string>('');
+  const [fbLimite, setFbLimite] = useState<number>(10);
+  const [fbPausaMin, setFbPausaMin] = useState<number>(25);
+  const [fbPausaMax, setFbPausaMax] = useState<number>(55);
+  const [fbRedondear, setFbRedondear] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (initialTab) {
+      setOutputTab(initialTab);
+      onClearInitialTab?.();
+    }
+  }, [initialTab, onClearInitialTab]);
 
   const selectedSnap = snapshots.find((s) => s.id === snapshotId) ?? activeSnapshot;
 
@@ -117,32 +142,76 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
     });
   }, [exportPayload, selectedSnap.fecha_catalogo, factor, marca, settings.carpetaDestinoNombre]);
 
+  const fbPayload = useMemo(() => {
+    return buildFacebookMarketplaceScript({
+      marca,
+      carpeta_origen: settings.carpetaDestinoNombre,
+      auto_publicar: fbAutoPublicar,
+      modo_precio: fbModoPrecio,
+      categoria_fb: fbCategoria,
+      estado_fb: fbEstado,
+      ubicacion_fb: fbUbicacion,
+      nota_publicacion: settings.notaPublicacion,
+      limite_por_tanda: fbLimite,
+      pausa_min_seg: fbPausaMin,
+      pausa_max_seg: fbPausaMax,
+      redondear_precio: fbRedondear,
+      factor_venta: factor,
+    });
+  }, [
+    marca,
+    settings.carpetaDestinoNombre,
+    settings.notaPublicacion,
+    fbAutoPublicar,
+    fbModoPrecio,
+    fbCategoria,
+    fbEstado,
+    fbUbicacion,
+    fbLimite,
+    fbPausaMin,
+    fbPausaMax,
+    fbRedondear,
+    factor,
+  ]);
+
   const pythonString = pythonPayload.pythonCode;
+  const fbString = fbPayload.pythonCode;
 
   const activeContent =
     outputTab === 'script'
       ? scriptString
       : outputTab === 'python'
       ? pythonString
+      : outputTab === 'fb'
+      ? fbString
       : jsonString;
   const previewString = useMemo(() => {
-    if (activeContent.length <= 20000) return activeContent;
-    return `${activeContent.slice(0, 20000)}\n\n... (vista previa truncada; al copiar o descargar se incluyen los ${itemsToExport.length} repuestos completos)`;
+    if (activeContent.length <= 24000) return activeContent;
+    return `${activeContent.slice(0, 24000)}\n\n... (vista previa truncada; al copiar o descargar se incluyen los ${itemsToExport.length} repuestos completos)`;
   }, [activeContent, itemsToExport.length]);
 
   const jsonFilename = buildExportFilename(marca, scope === 'todos' ? '' : scope);
   const scriptFilename = buildScraperFilename(marca, scope === 'todos' ? '' : scope);
   const pythonFilename = buildPythonFilename(marca, scope === 'todos' ? '' : scope);
+  const fbFilename = fbPayload.filename;
   const activeFilename =
     outputTab === 'script'
       ? scriptFilename
       : outputTab === 'python'
       ? pythonFilename
+      : outputTab === 'fb'
+      ? fbFilename
       : jsonFilename;
 
-  const handleCopy = async (tab: OutputTab = outputTab) => {
+  const handleCopy = async (tab: ExportOutputTab = outputTab) => {
     const content =
-      tab === 'script' ? scriptString : tab === 'python' ? pythonString : jsonString;
+      tab === 'script'
+        ? scriptString
+        : tab === 'python'
+        ? pythonString
+        : tab === 'fb'
+        ? fbString
+        : jsonString;
     try {
       await navigator.clipboard.writeText(content);
       setCopiedKey(tab);
@@ -150,7 +219,9 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
         tab === 'script'
           ? `Script JS copiado (${itemsToExport.length} ítems) — pégalo en la consola de Mercado Libre`
           : tab === 'python'
-          ? `Código Python copiado (${itemsToExport.length} publicaciones)`
+          ? `Script de carpetas copiado (${itemsToExport.length} publicaciones)`
+          : tab === 'fb'
+          ? `Script de Facebook Marketplace copiado (${fbFilename})`
           : 'JSON copiado al portapapeles',
         'success'
       );
@@ -173,6 +244,11 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
   const handleDownloadPython = () => {
     downloadTextFile(pythonFilename, pythonString, 'text/x-python;charset=utf-8');
     notify(`Descargado ${pythonFilename} (${pythonPayload.count} publicaciones)`, 'success');
+  };
+
+  const handleDownloadFb = () => {
+    downloadTextFile(fbFilename, fbString, 'text/x-python;charset=utf-8');
+    notify(`Descargado ${fbFilename} — listo para automatizar Facebook Marketplace`, 'success');
   };
 
   const handleGeneratePython = () => {
@@ -220,13 +296,10 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-[26px] font-bold tracking-tight text-[#F4F6F9]">
-          Generar Script JS y JSON
+          Scripts: Mercado Libre, Carpetas y Facebook Marketplace
         </h1>
         <p className="text-[13.5px] text-[#98A1B0] mt-1">
-          Genera tu script exacto para pegar en la consola de Mercado Libre o descarga el archivo JSON con{' '}
-          <code className="font-mono text-[#33C6F4]">precio_usd_venta</code>,{' '}
-          <code className="font-mono text-[#33C6F4]">precio_bs_venta</code> y{' '}
-          <code className="font-mono text-[#33C6F4]">carpeta_unificada</code>.
+          Pasos 3, 4 y 5 en un solo lugar: saca las fotos en JSON, organízalas en carpetas y automatiza la publicación en Facebook Marketplace.
         </p>
       </div>
 
@@ -370,15 +443,28 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
                 </button>
               </div>
 
-              <button
-                type="button"
-                disabled={itemsToExport.length === 0}
-                onClick={handleGeneratePython}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40"
-              >
-                <Terminal className="w-3.5 h-3.5" />
-                <span>Generar .py</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={itemsToExport.length === 0}
+                  onClick={handleGeneratePython}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40"
+                >
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>Paso 4 (.py)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOutputTab('fb');
+                    notify(`Script de Facebook Marketplace listo (${fbFilename})`, 'success');
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[#33C6F4] bg-[#33C6F4]/10 border border-[#33C6F4]/35 hover:bg-[#33C6F4]/20"
+                >
+                  <Store className="w-3.5 h-3.5" />
+                  <span>Paso 5 (FB)</span>
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -437,7 +523,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
         {/* Live Preview (Script JS / JSON tabs) */}
         <div className="lg:col-span-2 bg-[#16181D] border border-[#282C35] rounded-xl flex flex-col overflow-hidden">
           <div className="px-4 py-2.5 border-b border-[#282C35] flex flex-wrap items-center justify-between gap-2 bg-[#1B1E24]">
-            <div className="flex items-center gap-1 bg-[#111215] p-1 rounded-lg border border-[#282C35]">
+            <div className="flex flex-wrap items-center gap-1 bg-[#111215] p-1 rounded-lg border border-[#282C35]">
               <button
                 type="button"
                 onClick={() => setOutputTab('script')}
@@ -448,7 +534,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
                 }`}
               >
                 <FileCode2 className="w-3.5 h-3.5 text-[#33C6F4]" />
-                <span>Script JS (Mercado Libre)</span>
+                <span>3. JS (ML)</span>
               </button>
               <button
                 type="button"
@@ -472,13 +558,25 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
                 }`}
               >
                 <Terminal className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Python (.py)</span>
+                <span>4. Carpetas (.py)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOutputTab('fb')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors ${
+                  outputTab === 'fb'
+                    ? 'bg-[#22262E] text-[#F4F6F9]'
+                    : 'text-[#8E97A6] hover:text-[#F4F6F9]'
+                }`}
+              >
+                <Store className="w-3.5 h-3.5 text-[#7C6AEF]" />
+                <span>5. FB Marketplace (.py)</span>
               </button>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-[11.5px] font-mono text-[#8E97A6] tabular-nums hidden sm:inline">
-                {activeFilename} · {itemsToExport.length} ítems
+                {activeFilename}{outputTab !== 'fb' ? ` · ${itemsToExport.length} ítems` : ''}
               </span>
               {outputTab === 'python' && (
                 <button
@@ -491,9 +589,19 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
                   <span>Descargar .py</span>
                 </button>
               )}
+              {outputTab === 'fb' && (
+                <button
+                  type="button"
+                  onClick={handleDownloadFb}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+                >
+                  <Download className="w-3.5 h-3.5 stroke-[2.3]" />
+                  <span>Descargar bot FB</span>
+                </button>
+              )}
               <button
                 type="button"
-                disabled={itemsToExport.length === 0}
+                disabled={outputTab !== 'fb' && itemsToExport.length === 0}
                 onClick={() => void handleCopy(outputTab)}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-[#D2D7E0] bg-[#111215] border border-[#2C313C] hover:border-[#33C6F4] disabled:opacity-40"
               >
@@ -509,7 +617,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
 
           {outputTab === 'script' && (
             <div className="px-4 py-2.5 bg-[#111215] border-b border-[#232730] text-[12px] text-[#98A1B0]">
-              Abre <span className="font-mono text-[#D2D7E0]">mercadolibre.com.ve</span>, pulsa{' '}
+              Paso 3: abre <span className="font-mono text-[#D2D7E0]">mercadolibre.com.ve</span>, pulsa{' '}
               <span className="font-mono text-[#D2D7E0]">F12 → Consola</span>, pega el script y presiona Enter. Al finalizar descargará{' '}
               <span className="font-mono text-[#33C6F4]">catalogo_{marca}.json</span>.
             </div>
@@ -520,6 +628,142 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({ onNavigate }
               Paso 4: crea <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/&lt;MARCA&gt;/&lt;carpeta - $precio1&gt;/</span> con las fotos descargadas,{' '}
               <span className="font-mono text-[#D2D7E0]">info.txt</span> y <span className="font-mono text-[#D2D7E0]">datos.json</span>. Ejecuta{' '}
               <span className="font-mono text-emerald-400">python {pythonFilename} catalogo_{marca}.json</span>.
+            </div>
+          )}
+
+          {outputTab === 'fb' && (
+            <div className="px-4 py-3.5 bg-[#14171E] border-b border-[#282C35] space-y-3">
+              <div className="text-[12px] text-[#98A1B0] leading-relaxed">
+                Paso 5: lee las carpetas del Paso 4 (<span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/</span>), abre Facebook Marketplace con tu sesión guardada (sin guardar contraseñas) y evita duplicados en <span className="font-mono text-[#D2D7E0]">publicados_fb.json</span>.
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[#8E97A6]">Modo de publicación</span>
+                  <select
+                    value={fbAutoPublicar ? 'auto' : 'manual'}
+                    onChange={(e) => setFbAutoPublicar(e.target.value === 'auto')}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                  >
+                    <option value="manual">Revisar antes de publicar</option>
+                    <option value="auto">Auto-publicar</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[#8E97A6]">Precio a usar en FB</span>
+                  <select
+                    value={fbModoPrecio}
+                    onChange={(e) => setFbModoPrecio(e.target.value === 'costo' ? 'costo' : 'venta')}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                  >
+                    <option value="venta">Precio 1 Venta ($)</option>
+                    <option value="costo">Precio 1 Costo ($)</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[#8E97A6]">Estado del artículo</span>
+                  <select
+                    value={fbEstado}
+                    onChange={(e) =>
+                      setFbEstado(e.target.value as 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado')
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                  >
+                    <option value="Nuevo">Nuevo</option>
+                    <option value="Usado - Como nuevo">Usado - Como nuevo</option>
+                    <option value="Usado - Buen estado">Usado - Buen estado</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[#8E97A6]">Límite por tanda</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={fbLimite}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value, 10);
+                      if (Number.isFinite(v) && v >= 1 && v <= 200) setFbLimite(v);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[#8E97A6]">Categoría FB</span>
+                  <input
+                    type="text"
+                    value={fbCategoria}
+                    onChange={(e) => setFbCategoria(e.target.value)}
+                    placeholder="Autopartes y accesorios"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[#8E97A6]">Ubicación (opcional)</span>
+                  <input
+                    type="text"
+                    value={fbUbicacion}
+                    onChange={(e) => setFbUbicacion(e.target.value)}
+                    placeholder="Ej. Caracas, Venezuela"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9] placeholder:text-[#5C6473]"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[#8E97A6]">Pausa min (s)</span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={fbPausaMin}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        if (Number.isFinite(v) && v >= 5) {
+                          setFbPausaMin(v);
+                          if (fbPausaMax < v + 5) setFbPausaMax(v + 5);
+                        }
+                      }}
+                      className="w-full px-2 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[#8E97A6]">Pausa max (s)</span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={600}
+                      value={fbPausaMax}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        if (Number.isFinite(v) && v >= fbPausaMin + 5) setFbPausaMax(v);
+                      }}
+                      className="w-full px-2 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex items-end pb-1.5 gap-2 cursor-pointer text-[12px] text-[#D2D7E0]">
+                  <input
+                    type="checkbox"
+                    checked={fbRedondear}
+                    onChange={(e) => setFbRedondear(e.target.checked)}
+                    className="accent-[#33C6F4]"
+                  />
+                  <span>Redondear precio a entero</span>
+                </label>
+              </div>
+              <div className="text-[11.5px] font-mono text-[#8E97A6] bg-[#111215] border border-[#232730] rounded-lg px-3 py-2 overflow-x-auto whitespace-nowrap">
+                <span className="text-[#33C6F4]">pip install playwright pillow &amp;&amp; playwright install chromium</span>
+                {'  →  '}
+                <span className="text-emerald-400">python {fbFilename} --dry-run</span>
+                {'  →  '}
+                <span className="text-[#F4F6F9]">python {fbFilename}</span>
+              </div>
             </div>
           )}
 
