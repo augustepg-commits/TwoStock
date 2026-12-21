@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import twostockLogo from '../assets/images/twostock_logo.jpg';
 
 interface BrandLogoProps {
   compact?: boolean;
@@ -59,7 +60,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, className
       {!imgFailed ? (
         <div className="relative h-10 w-[166px] overflow-hidden rounded-md bg-[#111215]">
           <img
-            src="/src/assets/images/twostock_logo.jpg"
+            src={twostockLogo}
             alt="TwoStock"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}

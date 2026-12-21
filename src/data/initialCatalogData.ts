@@ -2,9 +2,9 @@
 // y del JSON de referencia adjunto "catalogo_WABCO.json".
 import type { CatalogSnapshot, EnrichedCatalogJson } from "../types/catalog";
 
-export const REFERENCE_PDF_URL = "/assets/aistudio/Lista_de_Precios_Nueva_Doble_Precio_10-12-2026__1__0b39f07f.pdf";
+export const REFERENCE_PDF_URL = `${import.meta.env.BASE_URL}assets/aistudio/Lista_de_Precios_Nueva_Doble_Precio_10-12-2026__1__0b39f07f.pdf`;
 export const REFERENCE_PDF_NAME = "Lista de Precios Nueva Doble Precio 10-12-2026 (1).pdf";
-export const REFERENCE_WABCO_JSON_URL = "/assets/aistudio/catalogo_WABCO_c755a82c.json";
+export const REFERENCE_WABCO_JSON_URL = `${import.meta.env.BASE_URL}assets/aistudio/catalogo_WABCO_c755a82c.json`;
 
 export const INITIAL_SNAPSHOT: CatalogSnapshot = {
   "id": "snap-2026-12-10-ref",
