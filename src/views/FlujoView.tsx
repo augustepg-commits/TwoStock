@@ -1058,7 +1058,10 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
             </div>
 
             <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-2.5 text-[12.5px]">
-              <div className="text-[#98A1B0]">Ejecuta en este orden en tu terminal:</div>
+              <div className="text-[#98A1B0]">
+                Guarda <span className="font-mono text-[#D2D7E0]">{fbPayload.filename}</span> dentro de{' '}
+                <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/</span> y ejecuta en este orden:
+              </div>
               {[
                 { id: 'c1', label: '1. Instalar (una vez)', cmd: 'pip install playwright pillow && playwright install chromium', color: 'text-[#33C6F4]' },
                 { id: 'c2', label: '2. Simular primero', cmd: `python ${fbPayload.filename} --dry-run`, color: 'text-amber-300' },

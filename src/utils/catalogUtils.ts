@@ -965,12 +965,16 @@ export function buildFacebookMarketplaceScript(options: FacebookPublishOptions =
 """
 TwoStock — Paso 5: Automatización de publicaciones en Facebook Marketplace.
 Filtro de marca: ${safeMarcaDoc}
-Carpeta origen: ${carpetaOrigen.replace(/"""/g, "'''")}
+Carpeta origen: dentro de '${carpetaOrigen.replace(/"""/g, "'''")}' (también funciona si lo ejecutas desde la carpeta padre)
 Modo inicial: ${autoPublicar ? 'AUTO-PUBLICAR' : 'REVISAR ANTES DE PUBLICAR (recomendado)'}
 
 Instalación (una sola vez en tu PC):
   pip install playwright pillow
   playwright install chromium
+
+Dónde guardar y ejecutar:
+  Coloca este archivo DENTRO de la carpeta '${carpetaOrigen.replace(/"""/g, "'''")}'
+  (donde quedaron las subcarpetas de marcas creadas en el Paso 4).
 
 Uso recomendado:
   1) Simular primero (no abre navegador, verifica carpetas, precios y fotos):
@@ -988,7 +992,7 @@ Opciones útiles:
   python ${filename} --forzar             # vuelve a procesar carpetas ya publicadas
 
 Nota: nunca guarda tu contraseña. Usa un perfil local de navegador en 'perfil_fb_twostock/'
-y lleva registro en 'publicados_fb.json' para no duplicar anuncios.
+y lleva registro en 'publicados_fb.json' dentro de '${carpetaOrigen.replace(/"""/g, "'''")}' para no duplicar anuncios.
 """
 
 from __future__ import annotations
@@ -999,6 +1003,7 @@ import re
 import sys
 import tempfile
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -1018,9 +1023,11 @@ LIMITE_POR_TANDA = ${limite}
 PAUSA_MIN_SEG = ${pausaMin}
 PAUSA_MAX_SEG = ${pausaMax}
 
-PERFIL_CHROME = Path("perfil_fb_twostock")
-ARCHIVO_REGISTRO = Path("publicados_fb.json")
-CARPETA_ERRORES = Path("errores_fb")
+SCRIPT_DIR = Path(__file__).resolve().parent
+PERFIL_CHROME = SCRIPT_DIR / "perfil_fb_twostock"
+ARCHIVO_REGISTRO = SCRIPT_DIR / "publicados_fb.json"
+CARPETA_ERRORES = SCRIPT_DIR / "errores_fb"
+CARPETAS_INTERNAS = {"perfil_fb_twostock", "errores_fb", "__pycache__"}
 URL_CREAR_ITEM = "https://www.facebook.com/marketplace/create/item"
 EXT_IMAGENES = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -1191,16 +1198,66 @@ def cargar_publicacion_carpeta(carpeta: Path, base: Path) -> dict | None:
     }
 
 
+def contiene_publicaciones_directas(carpeta: Path) -> bool:
+    if not carpeta.is_dir():
+        return False
+    for marcador in ("datos.json", "info.txt"):
+        for archivo in carpeta.rglob(marcador):
+            try:
+                rel_parts = set(archivo.relative_to(carpeta).parts)
+            except ValueError:
+                continue
+            if not (rel_parts & CARPETAS_INTERNAS):
+                return True
+    return False
+
+
+def resolver_carpeta_origen(carpeta_arg: str | None) -> Path:
+    if carpeta_arg:
+        return Path(carpeta_arg)
+
+    nombre_objetivo = CARPETA_ORIGEN.name.lower()
+    cwd = Path.cwd().resolve()
+
+    # 1) Modo principal: el script está guardado y se ejecuta DENTRO de "publicaciones por publicar"
+    if SCRIPT_DIR.name.lower() == nombre_objetivo:
+        return SCRIPT_DIR
+    if cwd.name.lower() == nombre_objetivo:
+        return cwd
+
+    # 2) Compatibilidad: el script está en la carpeta padre junto a "publicaciones por publicar/"
+    sub_script = SCRIPT_DIR / CARPETA_ORIGEN
+    if sub_script.is_dir():
+        return sub_script
+    if CARPETA_ORIGEN.is_dir():
+        return CARPETA_ORIGEN.resolve()
+
+    # 3) Si el usuario renombró la carpeta pero colocó el .py directamente dentro de ella
+    if contiene_publicaciones_directas(SCRIPT_DIR):
+        return SCRIPT_DIR
+    if contiene_publicaciones_directas(cwd):
+        return cwd
+
+    return sub_script
+
+
 def descubrir_carpetas(base: Path, filtro_marca: str) -> list[dict]:
     if not base.is_dir():
         raise FileNotFoundError(
             f"No existe la carpeta de origen: {base.resolve()}. "
-            "Ejecuta primero el script del Paso 4 (paso4_organizar_*.py)."
+            "Coloca este script dentro de la carpeta creada en el Paso 4 "
+            f"('{CARPETA_ORIGEN.name}')."
         )
 
     candidatas: set[Path] = set()
     for marcador in ("datos.json", "info.txt"):
         for archivo in base.rglob(marcador):
+            try:
+                rel_parts = set(archivo.relative_to(base).parts)
+            except ValueError:
+                continue
+            if rel_parts & CARPETAS_INTERNAS:
+                continue
             candidatas.add(archivo.parent)
 
     filtro_up = filtro_marca.strip().upper()
@@ -1512,7 +1569,7 @@ def main() -> None:
         auto_publicar = False
 
     carpeta_arg = leer_arg(args, "--carpeta")
-    base = Path(carpeta_arg) if carpeta_arg else CARPETA_ORIGEN
+    base = resolver_carpeta_origen(carpeta_arg)
 
     marca_arg = leer_arg(args, "--marca")
     filtro_marca = marca_arg if marca_arg is not None else FILTRO_MARCA_INICIAL
@@ -1520,7 +1577,16 @@ def main() -> None:
     limite_arg = leer_arg(args, "--limite")
     limite = int(limite_arg) if limite_arg and limite_arg.isdigit() else LIMITE_POR_TANDA
 
-    todos = descubrir_carpetas(base, filtro_marca)
+    try:
+        todos = descubrir_carpetas(base, filtro_marca)
+    except FileNotFoundError as exc:
+        print(f"\\n❌ {exc}")
+        print(
+            "   Guarda y ejecuta este archivo .py DENTRO de la carpeta "
+            f"'{CARPETA_ORIGEN.name}' (generada en el Paso 4)."
+        )
+        sys.exit(1)
+
     registro = cargar_registro()
 
     pendientes = [
@@ -1549,7 +1615,7 @@ def main() -> None:
         from playwright.sync_api import sync_playwright
     except ImportError:
         print(
-            "\\n❌ Falta instalar Playwright. Ejecuta primero:\\n"
+            "\\n❌ Falta instalar Playwright. Abre una consola (CMD o PowerShell) y ejecuta:\\n"
             "   pip install playwright pillow\\n"
             "   playwright install chromium"
         )
@@ -1573,7 +1639,16 @@ def main() -> None:
         try:
             context = p.chromium.launch_persistent_context(channel="chrome", **launch_kwargs)
         except Exception:
-            context = p.chromium.launch_persistent_context(**launch_kwargs)
+            try:
+                context = p.chromium.launch_persistent_context(**launch_kwargs)
+            except Exception as exc_nav:
+                print(
+                    "\\n❌ No se pudo abrir Google Chrome ni Chromium de Playwright.\\n"
+                    "   Ejecuta en consola:\\n"
+                    "   playwright install chromium\\n"
+                    f"   Detalle técnico: {exc_nav}"
+                )
+                sys.exit(1)
 
         page = context.pages[0] if context.pages else context.new_page()
         try:
@@ -1645,8 +1720,31 @@ def main() -> None:
     )
 
 
+def _debe_pausar() -> bool:
+    return (
+        "--sin-pausa" not in sys.argv
+        and "--dry-run" not in sys.argv
+        and bool(sys.stdin)
+        and sys.stdin.isatty()
+    )
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as exc:
+        if exc.code not in (0, None) and _debe_pausar():
+            input("\\nPulsa ENTER para cerrar esta ventana... ")
+        raise
+    except Exception:
+        print("\\n❌ Ocurrió un error inesperado al ejecutar el script:\\n")
+        traceback.print_exc()
+        if _debe_pausar():
+            input("\\nPulsa ENTER para cerrar esta ventana... ")
+        sys.exit(1)
+    else:
+        if _debe_pausar():
+            input("\\nProceso finalizado. Pulsa ENTER para cerrar esta ventana... ")
 `;
 
   return { pythonCode, filename };

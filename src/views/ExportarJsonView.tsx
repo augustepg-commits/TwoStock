@@ -638,7 +638,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
           {outputTab === 'fb' && (
             <div className="px-4 py-3.5 bg-[#14171E] border-b border-[#282C35] space-y-3">
               <div className="text-[12px] text-[#98A1B0] leading-relaxed">
-                Paso 5: lee las carpetas del Paso 4 (<span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/</span>), abre Facebook Marketplace con tu sesión guardada (sin guardar contraseñas) y evita duplicados en <span className="font-mono text-[#D2D7E0]">publicados_fb.json</span>.
+                Paso 5: guárdalo <span className="font-semibold text-[#F4F6F9]">dentro de <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/</span></span> y ejecútalo allí. Abre Facebook Marketplace con tu sesión guardada (sin guardar contraseñas) y evita duplicados en <span className="font-mono text-[#D2D7E0]">publicados_fb.json</span>.
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
                 <label className="block space-y-1">

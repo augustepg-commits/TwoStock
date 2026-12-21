@@ -68,7 +68,7 @@ PASO 5 — PUBLICAR EN FACEBOOK MARKETPLACE
 - Elige Modo: "Revisar antes de publicar" (RECOMENDADO para evitar bloqueos de Facebook).
 - Elige Precio en FB: "Precio 1 Venta ($)" (o Costo si prefieres).
 - Deja "Límite por tanda" en 10 y la pausa entre 25 y 55 segundos.
-- Da clic en "Descargar paso5_publicar_fb_wabco.py" y guárdalo en la MISMA carpeta (Escritorio/TwoStock/).
+- Da clic en "Descargar paso5_publicar_fb_wabco.py" y guárdalo DENTRO de la carpeta "publicaciones por publicar/".
 - En la consola, prueba primero sin abrir el navegador:
   python paso5_publicar_fb_wabco.py --dry-run
 - Cuando confirmes que la lista se ve bien, ejecuta:
@@ -170,8 +170,8 @@ export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep
         'Deja el modo en «Revisar antes de publicar» (recomendado para cuidar tu cuenta).',
         'Elige si quieres mostrar «Precio 1 Venta ($)» o «Precio 1 Costo ($)».',
         'Deja «Límite por tanda» en 10 y las pausas entre 25 y 55 segundos.',
-        'Da clic en «Descargar paso5_publicar_fb_marca.py» y guárdalo en la MISMA carpeta (Escritorio/TwoStock).',
-        'En la consola, corre primero el comando de simulación: python paso5_publicar_fb_marca.py --dry-run (no abre Chrome, solo revisa que todo esté en orden).',
+        `Da clic en «Descargar paso5_publicar_fb_marca.py» y guárdalo DENTRO de la carpeta «${settings.carpetaDestinoNombre}/».`,
+        'Abre la consola dentro de esa carpeta y corre primero el comando de simulación: python paso5_publicar_fb_marca.py --dry-run (no abre Chrome, solo revisa que todo esté en orden).',
         'Luego corre: python paso5_publicar_fb_marca.py. La primera vez se abrirá Chrome para que inicies sesión en Facebook: entra normal y vuelve a la consola para pulsar Enter.',
         'Por cada repuesto, el bot carga las fotos, título, precio, categoría, estado y descripción. Revisa, pulsa «Publicar» en Facebook, vuelve a la consola y pulsa Enter para el siguiente.',
       ],
@@ -187,7 +187,7 @@ export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep
     },
     {
       q: 'Me dice que no encuentra el archivo paso3_catalogo_*.json o la carpeta',
-      a: 'Revisa que el archivo .py, el paso3_catalogo_*.json y la carpeta «publicaciones por publicar» estén todos dentro de la MISMA carpeta (por ejemplo Escritorio/TwoStock) y abre la consola ahí mismo.',
+      a: `Para el Paso 4, pon paso4_organizar_*.py y paso3_catalogo_*.json en la misma carpeta. Para el Paso 5, pon paso5_publicar_fb_*.py DENTRO de la carpeta «${settings.carpetaDestinoNombre}/» y abre la consola ahí mismo.`,
     },
     {
       q: '¿Tengo que poner mi contraseña de Facebook en el código?',
