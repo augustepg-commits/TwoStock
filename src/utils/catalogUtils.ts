@@ -1906,6 +1906,99 @@ def _publicacion_en_proceso(page) -> bool:
         return False
 
 
+def _estado_post_publicacion(page) -> str:
+    """Devuelve 'publicado:<razon>', 'error:<msg>', 'procesando' o 'sin_cambios'."""
+    try:
+        url = (page.url or "").lower()
+        if "/marketplace/create" not in url:
+            return "publicado:url_redirigida"
+    except Exception:
+        return "publicado:url_cerrada"
+
+    try:
+        res = page.evaluate(r"""() => {
+            const txt = (document.body?.innerText || "").toLowerCase();
+            const errores = [
+                "no se pudo publicar",
+                "no puedes publicar",
+                "error al publicar",
+                "something went wrong",
+                "couldn't publish",
+                "can't publish",
+                "revisa los campos obligatorios",
+            ];
+            for (const err of errores) {
+                if (txt.includes(err)) return "error:" + err;
+            }
+            const alertEl = document.querySelector('div[role="alert"]');
+            if (alertEl) {
+                const r = alertEl.getBoundingClientRect();
+                const at = (alertEl.innerText || "").trim();
+                const atLow = at.toLowerCase();
+                if (r.width > 20 && r.height > 10 && at && (atLow.includes("error") || atLow.includes("no se pudo") || atLow.includes("obligatorio") || atLow.includes("failed") || atLow.includes("wrong"))) {
+                    return "error:" + at.slice(0, 120);
+                }
+            }
+
+            const confirmaciones = [
+                "publicación creada",
+                "se publicó",
+                "publicado en marketplace",
+                "publicar otro artículo",
+                "tu publicación está",
+                "en revisión",
+                "ver publicación",
+                "ir a marketplace",
+                "tus publicaciones",
+                "se compartió",
+                "compartir en más",
+                "compartido en",
+                "pendiente de revisión",
+                "tu artículo está en venta",
+                "listing published",
+                "published to marketplace",
+                "list another item",
+                "in review",
+                "view listing",
+                "your listings",
+            ];
+            if (confirmaciones.some(c => txt.includes(c))) {
+                return "publicado:confirmacion_pantalla";
+            }
+
+            const pub = document.querySelector('[data-twostock-pub="1"]');
+            if (!pub) {
+                return "publicado:boton_publicar_cerrado";
+            }
+            const st = window.getComputedStyle(pub);
+            const r = pub.getBoundingClientRect();
+            const visible = st.display !== "none" && st.visibility !== "hidden" && r.width > 10 && r.height > 10;
+            if (!visible) {
+                return "publicado:boton_publicar_oculto";
+            }
+
+            const tituloInput = document.querySelector('label input[type="text"], input[aria-label*="Título"], input[aria-label*="Title"]');
+            if (tituloInput && (tituloInput.value || "").trim() === "") {
+                return "publicado:formulario_limpio";
+            }
+
+            const prog = document.querySelector('[role="progressbar"], [aria-busy="true"]');
+            if (prog) {
+                const pr = prog.getBoundingClientRect();
+                if (pr.width > 10 && pr.height > 2 && pr.bottom > window.innerHeight * 0.5) {
+                    return "procesando";
+                }
+            }
+            if ((pub.getAttribute("aria-disabled") || "").toLowerCase() === "true") {
+                return "procesando";
+            }
+            return "sin_cambios";
+        }""")
+        return str(res or "sin_cambios")
+    except Exception:
+        return "sin_cambios"
+
+
 def _localizar_y_marcar_publicar(page) -> dict:
     """Marca con data-twostock-pub='1' el botón exacto 'Publicar' del pie (junto a 'Anterior')."""
     try:
@@ -2408,30 +2501,30 @@ def publicar_item(page, pub: dict, auto_publicar: bool, foto_cierre: Path | None
 
         pulsar_boton_publicar(page, timeout_ms=12000)
 
-        # Esperar hasta 14s a que Facebook termine de enviar (tarda más si hay grupos marcados)
-        fin_envio = time.time() + 14.0
+        # Esperar hasta 18s a que Facebook confirme (redirija URL, muestre aviso o cierre el botón Publicar)
+        fin_envio = time.time() + 18.0
+        ultimo_estado = "sin_cambios"
         while time.time() < fin_envio:
-            if "/marketplace/create" not in page.url.lower():
+            estado = _estado_post_publicacion(page)
+            ultimo_estado = estado
+            if estado.startswith("error:"):
+                raise RuntimeError(f"Facebook mostró un aviso al publicar: {estado.split(':', 1)[1]}")
+            if estado.startswith("publicado:"):
+                razon = estado.split(":", 1)[1]
+                print(f"   ✓ Publicación confirmada ({razon})")
+                pausa_humana(1.0, 1.8)
                 return "publicado"
             time.sleep(0.8)
 
-        if "/marketplace/create" in page.url.lower():
-            error_vis = localizar_primero(
-                page,
-                [
-                    'div[role="alert"]',
-                    'span:has-text("No se pudo publicar")',
-                    'span:has-text("Something went wrong")',
-                ],
-                timeout_ms=2500,
-            )
-            if error_vis:
-                raise RuntimeError(f"Facebook mostró un aviso al publicar: {error_vis.inner_text()[:140]}")
-            raise RuntimeError(
-                "El formulario sigue abierto en /marketplace/create tras pulsar Publicar. "
-                "Revisa la captura en errores_fb/."
-            )
-        return "publicado"
+        if ultimo_estado == "procesando":
+            print("   ✓ Envío aceptado por Facebook (aún procesando en segundo plano)")
+            pausa_humana(1.5, 2.5)
+            return "publicado"
+
+        raise RuntimeError(
+            "El botón 'Publicar' sigue activo en /marketplace/create tras 18s. "
+            "Revisa la captura en errores_fb/."
+        )
 
 
 def main() -> None:
@@ -2473,7 +2566,7 @@ def main() -> None:
     tanda = pendientes[:limite]
 
     foto_cierre = obtener_foto_cierre(base)
-    print("🚀 TwoStock Paso 5 v2.9 (sandbox activo · foto final · clic reforzado en Publicar)")
+    print("🚀 TwoStock Paso 5 v2.11 (sandbox activo · foto final · confirmación real de publicación)")
     print(f"📂 Origen: {base.resolve()}")
     print(f"📋 Carpetas detectadas: {len(todos)} | Pendientes: {len(pendientes)} | Esta tanda: {len(tanda)}")
     print(f"⚙ Modo: {'AUTO-PUBLICAR' if auto_publicar else 'REVISAR ANTES DE PUBLICAR'} | Precio: {MODO_PRECIO}")
