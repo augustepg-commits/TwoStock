@@ -167,13 +167,16 @@ def build_python_module(
 
 def _extract_normalized_items_payload(raw_body: Any) -> dict[str, Any]:
     """
-    Acepta tanto 'items' como 'ítems' (o 'catalogo') en la raíz del JSON
-    y normaliza las claves a ASCII para validar con Pydantic.
+    Acepta tanto una lista JSON `[...]` como un objeto con 'items', 'ítems' o 'catalogo'
+    en la raíz, y normaliza las claves a ASCII para validar con Pydantic.
     """
+    if isinstance(raw_body, list):
+        return {"items": normalize_dict_keys_ascii(raw_body)}
+
     if not isinstance(raw_body, dict):
         raise HTTPException(
             status_code=400,
-            detail="El cuerpo JSON debe ser un objeto con la clave 'items' o 'ítems'.",
+            detail="El cuerpo JSON debe ser una lista [...] o un objeto con la clave 'items' o 'ítems'.",
         )
 
     normalized = normalize_dict_keys_ascii(raw_body)

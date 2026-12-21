@@ -162,6 +162,11 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
       fecha_catalogo: activeSnapshot.fecha_catalogo,
       factor_venta: settings.factorVenta,
       marca: labelMarca,
+      carpeta_destino: settings.carpetaDestinoNombre,
+      nota_publicacion: settings.notaPublicacion,
+      filename: selectedCodes.size > 0
+        ? `organizar_${labelMarca.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_seleccion.py`
+        : undefined,
     });
     downloadTextFile(filename, pythonCode, 'text/x-python;charset=utf-8');
     try {
@@ -485,7 +490,9 @@ export const CatalogoView: React.FC<CatalogoViewProps> = ({ initialBrand, onClea
         const photos = photosByCodigo.get(detailItem.codigo.trim().toUpperCase()) ?? [];
         const ventaUsd = calcSalePrice(detailItem.precio_1_dolares, settings.factorVenta);
         const ventaBs = calcSalePrice(detailItem.precio_2_bolivares, settings.factorVenta);
-        const idStr = padId(detailItem.itemNumber);
+        const brandItems = activeSnapshot.items.filter((i) => i.marca === detailItem.marca);
+        const brandIdx = brandItems.findIndex((i) => i.codigo === detailItem.codigo && i.itemNumber === detailItem.itemNumber);
+        const idStr = padId(brandIdx >= 0 ? brandIdx + 1 : detailItem.itemNumber);
         const folderName = buildCarpetaUnificada(idStr, detailItem.marca, detailItem.item);
         const copyText = buildMarketplaceCopy(
           {

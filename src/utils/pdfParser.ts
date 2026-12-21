@@ -61,12 +61,29 @@ const KNOWN_BRANDS = new Set([
 ]);
 
 function parseLocalePrice(raw: string): number {
-  const cleaned = raw
-    .trim()
-    .replace(/[$\s]/g, '')
-    .replace(/\.(?=\d{3}(?:[,.]|$))/g, '')
-    .replace(',', '.');
-  const num = Number(cleaned);
+  const cleaned = raw.trim().replace(/[$\s]/g, '');
+  if (!cleaned) return NaN;
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+  let normalized = cleaned;
+  if (lastComma > -1 && lastDot > -1) {
+    if (lastComma > lastDot) {
+      // European format: 1.234,56
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      // US format: 1,234.56
+      normalized = cleaned.replace(/,/g, '');
+    }
+  } else if (lastComma > -1) {
+    // Only comma present: decimal if 1-2 digits after last comma, else thousands separator
+    normalized = /,\d{1,2}$/.test(cleaned)
+      ? cleaned.replace(/,/g, (m, offset) => (offset === lastComma ? '.' : ''))
+      : cleaned.replace(/,/g, '');
+  } else if (lastDot > -1 && /\.\d{3}$/.test(cleaned) && !/\.\d{1,2}$/.test(cleaned)) {
+    // e.g. 1.234 (thousands separator, no decimals)
+    normalized = cleaned.replace(/\./g, '');
+  }
+  const num = Number(normalized);
   return Number.isFinite(num) ? num : NaN;
 }
 

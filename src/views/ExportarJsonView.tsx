@@ -133,14 +133,20 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
 
   const jsonString = useMemo(() => JSON.stringify(exportPayload, null, 2), [exportPayload]);
 
+  const jsonFilename = buildExportFilename(marca, scope === 'todos' ? '' : scope);
+  const scriptFilename = buildScraperFilename(marca, scope === 'todos' ? '' : scope);
+  const pythonFilename = buildPythonFilename(marca, scope === 'todos' ? '' : scope);
+
   const pythonPayload = useMemo(() => {
     return buildPythonScript(exportPayload, {
       fecha_catalogo: selectedSnap.fecha_catalogo,
       factor_venta: factor,
       marca,
       carpeta_destino: settings.carpetaDestinoNombre,
+      nota_publicacion: settings.notaPublicacion,
+      filename: pythonFilename,
     });
-  }, [exportPayload, selectedSnap.fecha_catalogo, factor, marca, settings.carpetaDestinoNombre]);
+  }, [exportPayload, selectedSnap.fecha_catalogo, factor, marca, settings.carpetaDestinoNombre, settings.notaPublicacion, pythonFilename]);
 
   const fbPayload = useMemo(() => {
     return buildFacebookMarketplaceScript({
@@ -190,10 +196,8 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
     return `${activeContent.slice(0, 24000)}\n\n... (vista previa truncada; al copiar o descargar se incluyen los ${itemsToExport.length} repuestos completos)`;
   }, [activeContent, itemsToExport.length]);
 
-  const jsonFilename = buildExportFilename(marca, scope === 'todos' ? '' : scope);
-  const scriptFilename = buildScraperFilename(marca, scope === 'todos' ? '' : scope);
-  const pythonFilename = buildPythonFilename(marca, scope === 'todos' ? '' : scope);
   const fbFilename = fbPayload.filename;
+  const baseCatalogoFilename = buildExportFilename(marca);
   const activeFilename =
     outputTab === 'script'
       ? scriptFilename
@@ -484,7 +488,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
               Importar JSON con fotos
             </h2>
             <p className="text-[12.5px] text-[#8E97A6] leading-relaxed">
-              Cuando tu script descargue <code className="font-mono text-[#D2D7E0]">catalogo_{marca}.json</code>, súbelo aquí para ver las fotos y carpetas en <strong className="text-[#F4F6F9]">Por publicar</strong>.
+              Cuando tu script descargue <code className="font-mono text-[#D2D7E0]">{baseCatalogoFilename}</code>, súbelo aquí para ver las fotos y carpetas en <strong className="text-[#F4F6F9]">Por publicar</strong>.
             </p>
             <input
               ref={jsonInputRef}
@@ -619,7 +623,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
             <div className="px-4 py-2.5 bg-[#111215] border-b border-[#232730] text-[12px] text-[#98A1B0]">
               Paso 3: abre <span className="font-mono text-[#D2D7E0]">mercadolibre.com.ve</span>, pulsa{' '}
               <span className="font-mono text-[#D2D7E0]">F12 → Consola</span>, pega el script y presiona Enter. Al finalizar descargará{' '}
-              <span className="font-mono text-[#33C6F4]">catalogo_{marca}.json</span>.
+              <span className="font-mono text-[#33C6F4]">{baseCatalogoFilename}</span>.
             </div>
           )}
 
@@ -627,7 +631,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
             <div className="px-4 py-2.5 bg-[#111215] border-b border-[#232730] text-[12px] text-[#98A1B0]">
               Paso 4: crea <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/&lt;MARCA&gt;/&lt;carpeta - $precio1&gt;/</span> con las fotos descargadas,{' '}
               <span className="font-mono text-[#D2D7E0]">info.txt</span> y <span className="font-mono text-[#D2D7E0]">datos.json</span>. Ejecuta{' '}
-              <span className="font-mono text-emerald-400">python {pythonFilename} catalogo_{marca}.json</span>.
+              <span className="font-mono text-emerald-400">python {pythonFilename} {baseCatalogoFilename}</span>.
             </div>
           )}
 

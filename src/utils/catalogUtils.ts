@@ -457,11 +457,12 @@ export function buildScraperScript(
       marca,
       catalogo
     }, null, 2)], { type: "application/json" });
+    const outFile = \`catalogo_\${slug(marca) || "TODAS"}.json\`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = \`catalogo_\${marca}.json\`;
+    a.download = outFile;
     a.click();
-    console.log(\`🏁 Listo -> catalogo_\${marca}.json\`);
+    console.log(\`🏁 Listo -> \${outFile}\`);
   }
 })();
 `;
@@ -594,6 +595,8 @@ export function buildPythonScript(
     factor_venta?: number;
     marca?: string;
     carpeta_destino?: string;
+    nota_publicacion?: string;
+    filename?: string;
   }
 ): { pythonCode: string; count: number; filename: string } {
   const { items, meta } = extractPublicationsArray(jsonData);
@@ -605,6 +608,9 @@ export function buildPythonScript(
   const factorVenta =
     options?.factor_venta ?? (typeof meta.factor_venta === 'number' ? meta.factor_venta : 1.6);
   const carpetaDestino = options?.carpeta_destino?.trim() || 'publicaciones por publicar';
+  const notaPublicacion =
+    options?.nota_publicacion?.trim() ||
+    'Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.';
 
   const generatedAt = new Date().toISOString();
   const metadataObj: Record<string, unknown> = {
@@ -616,7 +622,9 @@ export function buildPythonScript(
     total: normalizedItems.length,
   };
 
-  const filename = buildPythonFilename(marca);
+  const marcaSlug = normalizeToken(marca) || 'MARCA';
+  const expectedJsonName = `catalogo_${marcaSlug}.json`;
+  const filename = options?.filename?.trim() || buildPythonFilename(marca);
 
   const pythonCode = `# -*- coding: utf-8 -*-
 """
@@ -629,10 +637,10 @@ No requiere instalar librerías externas (solo Python 3 estándar).
 
 Uso:
   1) Con el JSON descargado por el script JS de Mercado Libre:
-       python ${filename} catalogo_${normalizeToken(marca) || 'MARCA'}.json
+       python ${filename} ${expectedJsonName}
 
-  2) Sin argumentos: usa el archivo catalogo_*.json en esta misma carpeta
-     o los datos integrados en PUBLICATIONS.
+  2) Sin argumentos: busca primero "${expectedJsonName}", luego "publicaciones_por_publicar.json",
+     o usa los datos integrados en PUBLICATIONS.
 
   3) Solo crear carpetas y archivos de texto (sin descargar fotos):
        python ${filename} --sin-fotos
@@ -641,13 +649,17 @@ Uso:
 import json
 import re
 import sys
+import time
 import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 CARPETA_SALIDA = Path(${escapePythonString(carpetaDestino)})
+JSON_ESPERADO = ${escapePythonString(expectedJsonName)}
+NOTA_PUBLICACION = ${escapePythonString(notaPublicacion)}
 TIMEOUT_SEGUNDOS = 20
+PAUSA_FOTOS_SEG = 0.15
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -704,10 +716,14 @@ def cargar_fuente(args: list[str]) -> tuple[dict, list[dict]]:
         print(f"📂 Leyendo JSON indicado: {ruta_json}")
         raw = json.loads(ruta_json.read_text(encoding="utf-8"))
     elif not json_arg:
-        candidatos = sorted(Path(".").glob("catalogo_*.json"))
-        if candidatos:
-            print(f"📂 Detectado automáticamente: {candidatos[0]}")
-            raw = json.loads(candidatos[0].read_text(encoding="utf-8"))
+        prioridad = [Path(JSON_ESPERADO), Path("publicaciones_por_publicar.json")]
+        elegido = next((p for p in prioridad if p.is_file()), None)
+        if not elegido:
+            candidatos = sorted(Path(".").glob("catalogo_*.json"))
+            elegido = candidatos[0] if len(candidatos) == 1 else None
+        if elegido:
+            print(f"📂 Detectado automáticamente: {elegido}")
+            raw = json.loads(elegido.read_text(encoding="utf-8"))
         else:
             print("📦 Usando lista integrada PUBLICATIONS.")
             return dict(METADATA), list(PUBLICATIONS)
@@ -754,8 +770,13 @@ def construir_info_txt(pub: dict, titulo: str, marca: str, codigo: str, precio_1
         "--- TEXTO PARA PUBLICAR ---",
         f"{titulo} ({marca})",
         f"Código: {codigo}",
-        f"Precio: \${fmt_precio(precio_1_venta)}",
+        f"Precio en $: \${fmt_precio(precio_1_venta)}",
     ])
+    if precio_2_venta is not None:
+        lineas.append(f"Precio en Bs ref.: {fmt_precio(precio_2_venta)}")
+    if NOTA_PUBLICACION:
+        lineas.append("")
+        lineas.append(NOTA_PUBLICACION)
 
     if fotos:
         lineas.append("")
@@ -821,6 +842,8 @@ def organizar_publicaciones(meta: dict, lista: list[dict], descargar_fotos: bool
                     if descargar_imagen(url, destino / nombre_archivo):
                         fotos_ok += 1
                         descargadas_item += 1
+                    if PAUSA_FOTOS_SEG > 0:
+                        time.sleep(PAUSA_FOTOS_SEG)
                 except (urllib.error.URLError, TimeoutError, OSError) as exc:
                     fotos_err += 1
                     print(f"   ⚠ [{id_str}] No se pudo bajar {nombre_archivo}: {exc}")
@@ -1026,9 +1049,30 @@ def extraer_numero(valor) -> float | None:
         return None
     if isinstance(valor, (int, float)):
         return float(valor)
-    limpio = str(valor).strip().replace("$", "").replace(",", ".")
-    m = re.search(r"\\d+(?:\\.\\d+)?", limpio)
-    return float(m.group(0)) if m else None
+    limpio = str(valor).strip().replace("$", "").replace(" ", "")
+    m_num = re.search(r"\\d[\\d.,]*", limpio)
+    if not m_num:
+        return None
+    txt = m_num.group(0)
+    last_comma = txt.rfind(",")
+    last_dot = txt.rfind(".")
+    if last_comma != -1 and last_dot != -1:
+        if last_comma > last_dot:
+            txt = txt.replace(".", "").replace(",", ".")
+        else:
+            txt = txt.replace(",", "")
+    elif last_comma != -1:
+        if re.search(r",\\d{1,2}$", txt):
+            parts = txt.rsplit(",", 1)
+            txt = parts[0].replace(",", "") + "." + parts[1]
+        else:
+            txt = txt.replace(",", "")
+    elif last_dot != -1 and re.search(r"\\.\\d{3}$", txt):
+        txt = txt.replace(".", "")
+    try:
+        return float(txt)
+    except ValueError:
+        return None
 
 
 def formatear_precio_fb(valor: float) -> str:
@@ -1093,11 +1137,18 @@ def cargar_publicacion_carpeta(carpeta: Path, base: Path) -> dict | None:
     codigo = str(datos.get("codigo") or "").strip()
 
     precio_costo = extraer_numero(datos.get("precio_1_dolares"))
-    precio_venta = extraer_numero(
-        datos.get("precio_1_venta_usd") or datos.get("precio_usd_venta")
-    )
+    raw_venta = datos.get("precio_1_venta_usd")
+    if raw_venta is None:
+        raw_venta = datos.get("precio_usd_venta")
+    precio_venta = extraer_numero(raw_venta)
     if precio_venta is None and precio_costo is not None:
         precio_venta = round(precio_costo * FACTOR_VENTA, 2)
+
+    precio_2_venta = extraer_numero(
+        datos.get("precio_2_venta_bs")
+        if datos.get("precio_2_venta_bs") is not None
+        else datos.get("precio_bs_venta")
+    )
 
     precio_elegido = (
         precio_costo if MODO_PRECIO == "costo" and precio_costo is not None else precio_venta
@@ -1112,7 +1163,9 @@ def cargar_publicacion_carpeta(carpeta: Path, base: Path) -> dict | None:
     if codigo:
         partes_desc.append(f"Código: {codigo}")
     if precio_elegido > 0:
-        partes_desc.append(f"Precio ref.: \${precio_elegido:.2f}")
+        partes_desc.append(f"Precio en $: \${precio_elegido:.2f}")
+    if precio_2_venta is not None and precio_2_venta > 0:
+        partes_desc.append(f"Precio en Bs ref.: {precio_2_venta:.2f}")
     if NOTA_PUBLICACION:
         partes_desc.append("")
         partes_desc.append(NOTA_PUBLICACION)
@@ -1230,10 +1283,14 @@ def elegir_opcion_menu(page, selectores_menu: list[str], textos_objetivo: list[s
                 return True
         except Exception:
             pass
-        fallback = page.locator(f'div[role="menuitem"]:has-text("{txt}"), span:has-text("{txt}")')
+        fallback = page.locator(
+            f'div[role="listbox"] span:has-text("{txt}"), '
+            f'div[role="menu"] div[role="menuitem"]:has-text("{txt}"), '
+            f'div[role="option"]:has-text("{txt}")'
+        )
         try:
-            if fallback.count() > 0 and fallback.last.is_visible():
-                fallback.last.click()
+            if fallback.count() > 0 and fallback.first.is_visible():
+                fallback.first.click()
                 pausa_humana(0.4, 0.8)
                 return True
         except Exception:
@@ -1417,6 +1474,22 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
 
         btn_pub.click()
         pausa_humana(4.5, 7.0)
+        if "/marketplace/create" in page.url.lower():
+            error_vis = localizar_primero(
+                page,
+                [
+                    'div[role="alert"]',
+                    'span:has-text("No se pudo publicar")',
+                    'span:has-text("Something went wrong")',
+                ],
+                timeout_ms=2500,
+            )
+            if error_vis:
+                raise RuntimeError(f"Facebook mostró un aviso al publicar: {error_vis.inner_text()[:140]}")
+            raise RuntimeError(
+                "El formulario sigue abierto en /marketplace/create tras pulsar Publicar. "
+                "Revisa la captura en errores_fb/."
+            )
         return "publicado"
 
 
@@ -1460,7 +1533,8 @@ def main() -> None:
     if dry_run:
         print("\\n--- SIMULACIÓN (--dry-run) ---")
         for i, p in enumerate(tanda, start=1):
-            print(f"[{i:02d}] {p['titulo']} | \${p['precio_fb']} | {len(p['fotos'])} fotos | {p['key']}")
+            precio_txt = f"\${p['precio_fb']}" if p["precio_fb"] else "sin precio"
+            print(f"[{i:02d}] {p['titulo']} | {precio_txt} | {len(p['fotos'])} fotos | {p['key']}")
         print("\\nSimulación completada. Ejecuta sin --dry-run para abrir el navegador.")
         return
 

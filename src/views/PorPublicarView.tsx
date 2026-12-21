@@ -160,6 +160,7 @@ export const PorPublicarView: React.FC = () => {
     };
     const { pythonCode, filename, count } = buildPythonScript(payload, {
       carpeta_destino: settings.carpetaDestinoNombre,
+      nota_publicacion: settings.notaPublicacion,
     });
     setPyModal({ kind: 'folders', code: pythonCode, filename, count });
   };
