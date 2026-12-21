@@ -13,6 +13,7 @@ import { INITIAL_SNAPSHOT, INITIAL_WABCO_ENRICHED } from '../data/initialCatalog
 import {
   DEFAULT_NOTA_PUBLICACION,
   LEGACY_DEFAULT_NOTA_PUBLICACION,
+  LEGACY_DEFAULT_NOTA_PUBLICACION_V2,
   buildCarpetaUnificada,
   calcSalePrice,
   padId,
@@ -96,7 +97,9 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (saved.settings) {
           const savedNota = (saved.settings.notaPublicacion ?? '').trim();
           const shouldMigrateNota =
-            !savedNota || savedNota === LEGACY_DEFAULT_NOTA_PUBLICACION;
+            !savedNota ||
+            savedNota === LEGACY_DEFAULT_NOTA_PUBLICACION ||
+            savedNota === LEGACY_DEFAULT_NOTA_PUBLICACION_V2;
           setSettings({
             ...DEFAULT_SETTINGS,
             ...saved.settings,

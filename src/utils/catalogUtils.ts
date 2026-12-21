@@ -10,6 +10,7 @@ import type {
   ExportPhotoEntry,
   PublishQueueEntry,
 } from '../types/catalog';
+import { CLOSING_PHOTO_BASE64, CLOSING_PHOTO_FILENAME } from '../data/closingPhotoData';
 
 export function round2(n: number): number {
   return Number((n + Number.EPSILON).toFixed(2));
@@ -392,8 +393,6 @@ export function buildMarketplaceCopy(entry: Pick<PublishQueueEntry, 'item' | 'ma
   const lines = [
     `${entry.item} (${entry.marca})`,
     `Código: ${entry.codigo}`,
-    `Precio en $: $${entry.precio_usd_venta.toFixed(2)}`,
-    `Precio en Bs ref.: ${entry.precio_bs_venta.toFixed(2)}`,
   ];
   if (settings.notaPublicacion.trim()) {
     lines.push('', settings.notaPublicacion.trim());
@@ -648,7 +647,7 @@ function extractPublicationsArray(jsonData: unknown): {
 export const LEGACY_DEFAULT_NOTA_PUBLICACION =
   'Repuesto nuevo para línea pesada diésel. Envíos a nivel nacional.';
 
-export const DEFAULT_NOTA_PUBLICACION = [
+export const LEGACY_DEFAULT_NOTA_PUBLICACION_V2 = [
   '****************************************************',
   'INFORMACION IMPORTANTE:',
   'Todos nuestros precios son a tasa BCV',
@@ -688,6 +687,15 @@ export const DEFAULT_NOTA_PUBLICACION = [
   '- Zoom',
   '- Domesa',
   '- Tealca',
+].join('\n');
+
+export const DEFAULT_NOTA_PUBLICACION = [
+  LEGACY_DEFAULT_NOTA_PUBLICACION_V2,
+  '****************************************************',
+  'CONTACTO / WHATSAPP',
+  '****************************************************',
+  '* Cinco Ocho · Cuatro Uno Dos · Cuatro Cuatro Tres · Uno Nueve · Nueve Ocho',
+  '* Más datos y redes en la última foto del anuncio',
 ].join('\n');
 
 /**
@@ -883,10 +891,7 @@ def construir_info_txt(pub: dict, titulo: str, marca: str, codigo: str, precio_1
         "--- TEXTO PARA PUBLICAR ---",
         f"{titulo} ({marca})",
         f"Código: {codigo}",
-        f"Precio en $: \${fmt_precio(precio_1_venta)}",
     ])
-    if precio_2_venta is not None:
-        lineas.append(f"Precio en Bs ref.: {fmt_precio(precio_2_venta)}")
     if NOTA_PUBLICACION:
         lineas.append("")
         lineas.append(NOTA_PUBLICACION)
@@ -1101,6 +1106,7 @@ y lleva registro en 'publicados_fb.json' dentro de '${carpetaOrigen.replace(/"""
 
 from __future__ import annotations
 
+import base64
 import json
 import random
 import re
@@ -1135,6 +1141,8 @@ CARPETA_ERRORES = SCRIPT_DIR / "errores_fb"
 CARPETAS_INTERNAS = {"perfil_fb_twostock", "errores_fb", "__pycache__"}
 URL_CREAR_ITEM = "https://www.facebook.com/marketplace/create/item"
 EXT_IMAGENES = {".jpg", ".jpeg", ".png", ".webp"}
+FOTO_CIERRE_NOMBRE = ${escapePythonString(CLOSING_PHOTO_FILENAME)}
+FOTO_CIERRE_BASE64 = ${escapePythonString(CLOSING_PHOTO_BASE64)}
 
 
 def leer_arg(args: list[str], bandera: str) -> str | None:
@@ -1233,7 +1241,12 @@ def parsear_info_txt(ruta: Path) -> dict:
 def cargar_publicacion_carpeta(carpeta: Path, base: Path) -> dict | None:
     fotos = sorted(
         p for p in carpeta.iterdir()
-        if p.is_file() and p.suffix.lower() in EXT_IMAGENES
+        if (
+            p.is_file()
+            and p.suffix.lower() in EXT_IMAGENES
+            and p.name.lower() != FOTO_CIERRE_NOMBRE.lower()
+            and not p.stem.lower().startswith("foto_cierre")
+        )
     )
     datos_json = carpeta / "datos.json"
     info_txt = carpeta / "info.txt"
@@ -1263,12 +1276,6 @@ def cargar_publicacion_carpeta(carpeta: Path, base: Path) -> dict | None:
     if precio_venta is None and precio_costo is not None:
         precio_venta = round(precio_costo * FACTOR_VENTA, 2)
 
-    precio_2_venta = extraer_numero(
-        datos.get("precio_2_venta_bs")
-        if datos.get("precio_2_venta_bs") is not None
-        else datos.get("precio_bs_venta")
-    )
-
     precio_elegido = (
         precio_costo if MODO_PRECIO == "costo" and precio_costo is not None else precio_venta
     )
@@ -1281,10 +1288,6 @@ def cargar_publicacion_carpeta(carpeta: Path, base: Path) -> dict | None:
     partes_desc = [titulo_fb]
     if codigo:
         partes_desc.append(f"Código: {codigo}")
-    if precio_elegido > 0:
-        partes_desc.append(f"Precio en $: \${precio_elegido:.2f}")
-    if precio_2_venta is not None and precio_2_venta > 0:
-        partes_desc.append(f"Precio en Bs ref.: {precio_2_venta:.2f}")
     if NOTA_PUBLICACION:
         partes_desc.append("")
         partes_desc.append(NOTA_PUBLICACION)
@@ -1380,16 +1383,70 @@ def descubrir_carpetas(base: Path, filtro_marca: str) -> list[dict]:
     return items
 
 
-def preparar_fotos_compatibles(fotos: list[Path], tmp_dir: Path) -> list[str]:
-    """Convierte .webp a .jpg si Pillow está instalado para mayor compatibilidad con FB."""
+def obtener_foto_cierre(base_dir: Path | None = None, tmp_dir: Path | None = None) -> Path | None:
+    """Devuelve la imagen final obligatoria (personalizada en carpeta o embebida en este script)."""
+    candidatos_dir = [SCRIPT_DIR]
+    if base_dir is not None and base_dir.resolve() != SCRIPT_DIR.resolve():
+        candidatos_dir.append(base_dir)
+
+    nombres_personalizados = (FOTO_CIERRE_NOMBRE, "foto_cierre", "foto_final")
+    for carpeta in candidatos_dir:
+        exacto = carpeta / FOTO_CIERRE_NOMBRE
+        if exacto.is_file() and exacto.stat().st_size > 0:
+            return exacto
+        if carpeta.is_dir():
+            for archivo in sorted(carpeta.iterdir()):
+                if (
+                    archivo.is_file()
+                    and archivo.suffix.lower() in EXT_IMAGENES
+                    and archivo.stem.lower() in nombres_personalizados
+                    and archivo.stat().st_size > 0
+                ):
+                    return archivo
+
+    if not FOTO_CIERRE_BASE64:
+        return None
+
+    try:
+        contenido = base64.b64decode(FOTO_CIERRE_BASE64)
+    except Exception as exc:
+        print(f"   ⚠ No se pudo decodificar la foto final embebida: {exc}")
+        return None
+
+    destinos = [SCRIPT_DIR / FOTO_CIERRE_NOMBRE]
+    if tmp_dir is not None:
+        destinos.append(tmp_dir / FOTO_CIERRE_NOMBRE)
+
+    for destino in destinos:
+        try:
+            destino.write_bytes(contenido)
+            if destino.is_file() and destino.stat().st_size > 0:
+                return destino
+        except OSError:
+            continue
+    return None
+
+
+def preparar_fotos_compatibles(
+    fotos: list[Path],
+    tmp_dir: Path,
+    foto_cierre: Path | None = None,
+) -> list[str]:
+    """Convierte .webp a .jpg si Pillow está instalado y añade la foto final al último lugar (máx. 10)."""
     try:
         from PIL import Image
         tiene_pil = True
     except ImportError:
         tiene_pil = False
 
+    tiene_cierre = foto_cierre is not None and foto_cierre.is_file()
+    limite_producto = 9 if tiene_cierre else 10
+    cierre_res = str(foto_cierre.resolve()) if tiene_cierre and foto_cierre is not None else None
+
     rutas: list[str] = []
-    for idx, foto in enumerate(fotos[:10], start=1):
+    for idx, foto in enumerate(fotos[:limite_producto], start=1):
+        if cierre_res and str(foto.resolve()) == cierre_res:
+            continue
         if foto.suffix.lower() == ".webp" and tiene_pil:
             salida = tmp_dir / f"fb_foto_{idx:02d}.jpg"
             try:
@@ -1400,6 +1457,9 @@ def preparar_fotos_compatibles(fotos: list[Path], tmp_dir: Path) -> list[str]:
             except OSError:
                 pass
         rutas.append(str(foto.resolve()))
+
+    if cierre_res and cierre_res not in rutas:
+        rutas.append(cierre_res)
     return rutas
 
 
@@ -1983,18 +2043,20 @@ def esperar_sesion_fb(page) -> None:
         pausa_humana(2.0, 3.0)
 
 
-def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
+def publicar_item(page, pub: dict, auto_publicar: bool, foto_cierre: Path | None = None) -> str:
     """Devuelve 'publicado', 'omitido' o 'salir'."""
     page.goto(URL_CREAR_ITEM, wait_until="domcontentloaded", timeout=60000)
     pausa_humana(2.2, 3.6)
 
     with tempfile.TemporaryDirectory(prefix="twostock_fb_") as tmp:
-        rutas_fotos = preparar_fotos_compatibles(pub["fotos"], Path(tmp))
+        cierre = foto_cierre if (foto_cierre and foto_cierre.is_file()) else obtener_foto_cierre(tmp_dir=Path(tmp))
+        rutas_fotos = preparar_fotos_compatibles(pub["fotos"], Path(tmp), foto_cierre=cierre)
         if rutas_fotos:
             input_fotos = page.locator('input[type="file"][accept*="image"]').first
             try:
                 input_fotos.set_input_files(rutas_fotos, timeout=15000)
-                print(f"   📷 {len(rutas_fotos)} fotos cargadas")
+                detalle_cierre = " (incluye foto final al cierre)" if cierre else ""
+                print(f"   📷 {len(rutas_fotos)} fotos cargadas{detalle_cierre}")
                 pausa_humana(2.2, 3.8)
             except Exception as exc:
                 print(f"   ⚠ No se pudieron subir las fotos automáticamente: {exc}")
@@ -2211,10 +2273,13 @@ def main() -> None:
     ]
     tanda = pendientes[:limite]
 
-    print("🚀 TwoStock Paso 5 v2.7 (sandbox activo · grupos + Publicar automático)")
+    foto_cierre = obtener_foto_cierre(base)
+    print("🚀 TwoStock Paso 5 v2.8 (sandbox activo · foto final · grupos + Publicar automático)")
     print(f"📂 Origen: {base.resolve()}")
     print(f"📋 Carpetas detectadas: {len(todos)} | Pendientes: {len(pendientes)} | Esta tanda: {len(tanda)}")
     print(f"⚙ Modo: {'AUTO-PUBLICAR' if auto_publicar else 'REVISAR ANTES DE PUBLICAR'} | Precio: {MODO_PRECIO}")
+    if foto_cierre:
+        print(f"🖼 Foto final automática (última): {foto_cierre.name}")
 
     if not tanda:
         print("✅ No hay carpetas pendientes por publicar. Usa --forzar para reprocesar.")
@@ -2224,7 +2289,9 @@ def main() -> None:
         print("\\n--- SIMULACIÓN (--dry-run) ---")
         for i, p in enumerate(tanda, start=1):
             precio_txt = f"\${p['precio_fb']}" if p["precio_fb"] else "sin precio"
-            print(f"[{i:02d}] {p['titulo']} | {precio_txt} | {len(p['fotos'])} fotos | {p['key']}")
+            nota_cierre = " (+1 foto final)" if foto_cierre else ""
+            total_fotos = min(len(p["fotos"]), 9) + 1 if foto_cierre else min(len(p["fotos"]), 10)
+            print(f"[{i:02d}] {p['titulo']} | {precio_txt} | {total_fotos} fotos{nota_cierre} | {p['key']}")
         print("\\nSimulación completada. Ejecuta sin --dry-run para abrir el navegador.")
         return
 
@@ -2303,7 +2370,7 @@ def main() -> None:
             for idx, pub in enumerate(tanda, start=1):
                 print(f"\\n▶ [{idx}/{len(tanda)}] {pub['titulo']} — \${pub['precio_fb']} ({pub['key']})")
                 try:
-                    resultado = publicar_item(page, pub, auto_publicar=auto_publicar)
+                    resultado = publicar_item(page, pub, auto_publicar=auto_publicar, foto_cierre=foto_cierre)
                     if resultado == "salir":
                         print("⏹ Detenido por el usuario.")
                         break

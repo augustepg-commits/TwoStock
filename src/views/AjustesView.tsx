@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, RotateCcw, Calculator, Save } from 'lucide-react';
+import { Trash2, RotateCcw, Calculator, Save, Download, Image as ImageIcon } from 'lucide-react';
 import { useCatalog } from '../context/CatalogContext';
 import { DEFAULT_NOTA_PUBLICACION, formatDateTimeEs } from '../utils/catalogUtils';
+import fotoCierreMarauno from '../assets/images/foto_cierre_marauno.jpg';
 
 export const AjustesView: React.FC = () => {
   const {
@@ -119,6 +120,34 @@ export const AjustesView: React.FC = () => {
             <Calculator className="w-4 h-4 text-[#33C6F4]" />
             <span>Recalcular cola Por publicar</span>
           </button>
+        </div>
+      </section>
+
+      {/* Closing Flyer Photo */}
+      <section className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-5">
+        <div className="w-28 h-28 rounded-lg overflow-hidden border border-[#2C313C] bg-[#111215] shrink-0">
+          <img
+            src={fotoCierreMarauno}
+            alt="Foto final MARAUNO PARTS para Facebook Marketplace"
+            className="w-full h-full object-cover"
+          />
+        </div>
+        <div className="space-y-2 min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[#F4F6F9] font-display text-[15.5px] font-semibold">
+            <ImageIcon className="w-4 h-4 text-[#33C6F4] shrink-0" />
+            <span>Foto final automática en Facebook Marketplace</span>
+          </div>
+          <p className="text-[12.5px] text-[#98A1B0] leading-relaxed">
+            El script del Paso 5 incluye esta imagen integrada y la agrega siempre como la <strong className="text-[#D2D7E0]">última foto</strong> en cada publicación (respetando el límite de 10 fotos). El teléfono en la descripción se escribe en letras para evitar que Facebook lo borre automáticamente.
+          </p>
+          <a
+            href={fotoCierreMarauno}
+            download="foto_cierre_marauno.jpg"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4]/50 hover:text-[#F4F6F9]"
+          >
+            <Download className="w-3.5 h-3.5 text-[#33C6F4]" />
+            <span>Descargar foto final</span>
+          </a>
         </div>
       </section>
 
