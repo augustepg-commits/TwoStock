@@ -78,10 +78,12 @@ export interface PublishQueueEntry extends EnrichedCatalogItem {
 
 export type DiffStatus =
   | 'nuevo'
+  | 'reingreso'
   | 'subio'
   | 'bajo'
   | 'cambio_mixto'
   | 'cambio_stock'
+  | 'agotado'
   | 'eliminado'
   | 'sin_cambios';
 
@@ -105,10 +107,12 @@ export interface DiffSummary {
   totalBase: number;
   totalNew: number;
   nuevos: number;
+  reingresos: number;
   subieron: number;
   bajaron: number;
   cambioMixto: number;
   cambioStock: number;
+  agotados: number;
   eliminados: number;
   sinCambios: number;
   entries: DiffEntry[];

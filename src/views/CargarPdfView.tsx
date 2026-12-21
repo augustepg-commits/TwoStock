@@ -9,6 +9,7 @@ import {
   RotateCcw,
   FileText,
   FileCode2,
+  Download,
 } from 'lucide-react';
 import type { CatalogSnapshot, NavSection, ParsedPdfResult } from '../types/catalog';
 import { parseCatalogPdf } from '../utils/pdfParser';
@@ -16,7 +17,9 @@ import {
   buildBrandStats,
   buildScraperFilename,
   buildScraperScript,
+  buildUnavailableReportText,
   calcSalePrice,
+  compareCatalogs,
   downloadTextFile,
   formatMoney,
 } from '../utils/catalogUtils';
@@ -28,7 +31,7 @@ interface CargarPdfViewProps {
 }
 
 export const CargarPdfView: React.FC<CargarPdfViewProps> = ({ onNavigate }) => {
-  const { importSnapshot, snapshots, settings, notify } = useCatalog();
+  const { importSnapshot, activeSnapshot, snapshots, settings, notify } = useCatalog();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [dragging, setDragging] = useState(false);
@@ -94,6 +97,21 @@ export const CargarPdfView: React.FC<CargarPdfViewProps> = ({ onNavigate }) => {
   };
 
   const brandStats = useMemo(() => (parsed ? buildBrandStats(parsed.items) : []), [parsed]);
+
+  const previewDiff = useMemo(() => {
+    if (!parsed || !activeSnapshot || parsed.items.length === 0) return null;
+    const tempNext: CatalogSnapshot = {
+      id: 'preview-next',
+      fecha_catalogo: fechaEdit.trim() || parsed.fecha_catalogo,
+      nombreArchivo: parsed.nombreArchivo,
+      proveedor: proveedorEdit.trim() || parsed.proveedor,
+      importadoEn: new Date().toISOString(),
+      totalItems: parsed.items.length,
+      marcas: parsed.marcas,
+      items: parsed.items,
+    };
+    return compareCatalogs(activeSnapshot, tempNext);
+  }, [parsed, activeSnapshot, fechaEdit, proveedorEdit]);
 
   const filteredItems = useMemo(() => {
     if (!parsed) return [];
@@ -313,6 +331,67 @@ export const CargarPdfView: React.FC<CargarPdfViewProps> = ({ onNavigate }) => {
                     <span>{adv}</span>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {previewDiff && (
+              <div className="p-4 rounded-xl bg-[#111215] border border-[#282C35] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-[13px] font-semibold text-[#F4F6F9]">
+                    Comparación automática contra tu lista activa{' '}
+                    <span className="font-mono text-[#33C6F4]">{activeSnapshot.fecha_catalogo}</span>
+                  </div>
+                  {previewDiff.eliminados + previewDiff.agotados > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = buildUnavailableReportText(
+                          previewDiff.entries,
+                          activeSnapshot.fecha_catalogo,
+                          fechaEdit.trim() || parsed.fecha_catalogo
+                        );
+                        downloadTextFile('paso2_no_disponibles_CAMBIOS.txt', txt, 'text/plain;charset=utf-8');
+                        notify('Lista de productos no disponibles descargada', 'success');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white bg-red-500/80 hover:bg-red-500 shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>No disponibles (.txt)</span>
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[12px]">
+                  <div className="rounded-lg bg-[#16181D] border border-[#232730] p-2.5">
+                    <div className="text-[#33C6F4]">Nuevos</div>
+                    <div className="font-mono text-[18px] font-bold text-[#F4F6F9] tabular-nums">
+                      {previewDiff.nuevos}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#16181D] border border-[#232730] p-2.5">
+                    <div className="text-emerald-400">Volvieron (stock)</div>
+                    <div className="font-mono text-[18px] font-bold text-[#F4F6F9] tabular-nums">
+                      {previewDiff.reingresos}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#16181D] border border-[#232730] p-2.5">
+                    <div className="text-amber-400">Cambio precio</div>
+                    <div className="font-mono text-[18px] font-bold text-[#F4F6F9] tabular-nums">
+                      {previewDiff.subieron + previewDiff.bajaron + previewDiff.cambioMixto}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#16181D] border border-[#232730] p-2.5">
+                    <div className="text-[#98A1B0]">Cambio stock</div>
+                    <div className="font-mono text-[18px] font-bold text-[#F4F6F9] tabular-nums">
+                      {previewDiff.cambioStock}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#16181D] border border-red-500/35 p-2.5">
+                    <div className="text-red-400">No disponibles</div>
+                    <div className="font-mono text-[18px] font-bold text-[#F4F6F9] tabular-nums">
+                      {previewDiff.eliminados + previewDiff.agotados}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 

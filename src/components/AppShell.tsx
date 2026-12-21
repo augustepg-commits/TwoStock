@@ -59,7 +59,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeSection, onNavigate, c
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#16181D] border-r border-[#282C35]">
-      <div className="h-16 px-4 flex items-center justify-between border-b border-[#282C35] shrink-0">
+      <div className="h-[76px] px-4 flex items-center justify-between border-b border-[#282C35] shrink-0">
         <button
           type="button"
           onClick={() => handleSelect('resumen')}

@@ -32,7 +32,9 @@ import {
   buildPythonScript,
   buildScraperFilename,
   buildScraperScript,
+  buildUnavailableReportText,
   calcSalePrice,
+  compareCatalogs,
   downloadTextFile,
   formatMoney,
   padId,
@@ -87,6 +89,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 }) => {
   const {
     activeSnapshot,
+    previousSnapshot,
     snapshots,
     settings,
     photosByCodigo,
@@ -110,7 +113,13 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     Array.isArray(saved.completed) ? saved.completed : []
   );
   const [marca, setMarca] = useState<string>(() => {
-    if (saved.marca && (saved.marca === 'TODAS' || activeSnapshot.marcas.includes(saved.marca))) {
+    if (
+      saved.marca &&
+      (saved.marca === 'TODAS' ||
+        saved.marca === 'SOLO_NUEVOS' ||
+        saved.marca === 'SOLO_CAMBIOS' ||
+        activeSnapshot.marcas.includes(saved.marca))
+    ) {
       return saved.marca;
     }
     return activeSnapshot.marcas.includes('WABCO') ? 'WABCO' : activeSnapshot.marcas[0] ?? 'TODAS';
@@ -197,10 +206,43 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 
   const brandStats = useMemo(() => buildBrandStats(activeSnapshot.items), [activeSnapshot.items]);
 
+  const wizardDiff = useMemo(() => {
+    if (!previousSnapshot || previousSnapshot.id === activeSnapshot.id) return null;
+    return compareCatalogs(previousSnapshot, activeSnapshot);
+  }, [previousSnapshot, activeSnapshot]);
+
+  const isDiffMode = marca === 'SOLO_CAMBIOS' || marca === 'SOLO_NUEVOS';
+  const effectiveMarcaLabel =
+    marca === 'SOLO_NUEVOS' ? 'NUEVOS' : marca === 'SOLO_CAMBIOS' ? 'CAMBIOS' : marca;
+  const fbMarcaFilter = isDiffMode ? 'TODAS' : marca;
+
   const brandItems = useMemo(() => {
+    if (marca === 'SOLO_NUEVOS') {
+      if (!wizardDiff) return [];
+      return wizardDiff.entries
+        .filter((e) => (e.status === 'nuevo' || e.status === 'reingreso') && e.next)
+        .map((e) => e.next!);
+    }
+    if (marca === 'SOLO_CAMBIOS') {
+      if (!wizardDiff) return [];
+      return wizardDiff.entries
+        .filter(
+          (e) =>
+            e.status !== 'sin_cambios' &&
+            e.status !== 'eliminado' &&
+            e.status !== 'agotado' &&
+            e.next
+        )
+        .map((e) => e.next!);
+    }
     if (marca === 'TODAS') return activeSnapshot.items;
     return activeSnapshot.items.filter((i) => i.marca === marca);
-  }, [activeSnapshot.items, marca]);
+  }, [activeSnapshot.items, marca, wizardDiff]);
+
+  const unavailableInWizard = useMemo(() => {
+    if (!wizardDiff) return [];
+    return wizardDiff.entries.filter((e) => e.status === 'eliminado' || e.status === 'agotado');
+  }, [wizardDiff]);
 
   const itemsWithPhotosCount = useMemo(() => {
     return brandItems.filter((i) => (photosByCodigo.get(i.codigo.trim().toUpperCase())?.length ?? 0) > 0).length;
@@ -210,29 +252,29 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     return buildExportJson(brandItems, {
       fecha_catalogo: activeSnapshot.fecha_catalogo,
       factor_venta: factor,
-      marca,
+      marca: effectiveMarcaLabel,
       photosByCodigo,
     });
-  }, [brandItems, activeSnapshot.fecha_catalogo, factor, marca, photosByCodigo]);
+  }, [brandItems, activeSnapshot.fecha_catalogo, factor, effectiveMarcaLabel, photosByCodigo]);
 
   const scraperScript = useMemo(() => {
     return buildScraperScript(brandItems, {
       fecha_catalogo: activeSnapshot.fecha_catalogo,
       factor_venta: factor,
-      marca,
+      marca: effectiveMarcaLabel,
       fotos_por_item: fotosPorItem,
     });
-  }, [brandItems, activeSnapshot.fecha_catalogo, factor, marca, fotosPorItem]);
+  }, [brandItems, activeSnapshot.fecha_catalogo, factor, effectiveMarcaLabel, fotosPorItem]);
 
-  const scraperFilename = buildScraperFilename(marca);
-  const jsonFilename = buildExportFilename(marca);
-  const pythonFilename = buildPythonFilename(marca);
+  const scraperFilename = buildScraperFilename(effectiveMarcaLabel);
+  const jsonFilename = buildExportFilename(effectiveMarcaLabel);
+  const pythonFilename = buildPythonFilename(effectiveMarcaLabel);
 
   const pythonPayload = useMemo(() => {
     return buildPythonScript(exportPayload, {
       fecha_catalogo: activeSnapshot.fecha_catalogo,
       factor_venta: factor,
-      marca,
+      marca: effectiveMarcaLabel,
       carpeta_destino: settings.carpetaDestinoNombre,
       nota_publicacion: settings.notaPublicacion,
       filename: pythonFilename,
@@ -241,7 +283,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     exportPayload,
     activeSnapshot.fecha_catalogo,
     factor,
-    marca,
+    effectiveMarcaLabel,
     settings.carpetaDestinoNombre,
     settings.notaPublicacion,
     pythonFilename,
@@ -249,7 +291,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 
   const fbPayload = useMemo(() => {
     return buildFacebookMarketplaceScript({
-      marca,
+      marca: fbMarcaFilter,
       carpeta_origen: settings.carpetaDestinoNombre,
       auto_publicar: fbAuto,
       modo_precio: fbPriceMode,
@@ -264,7 +306,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       factor_venta: factor,
     });
   }, [
-    marca,
+    fbMarcaFilter,
     settings.carpetaDestinoNombre,
     settings.notaPublicacion,
     fbAuto,
@@ -622,14 +664,78 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               </p>
             </div>
 
+            {wizardDiff && (
+              <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-[12.5px] text-[#D2D7E0]">
+                    Cambios detectados vs lista anterior{' '}
+                    <span className="font-mono text-[#33C6F4]">{previousSnapshot?.fecha_catalogo}</span>:{' '}
+                    <strong className="text-[#33C6F4]">{wizardDiff.nuevos} nuevos</strong> ·{' '}
+                    <strong className="text-emerald-400">{wizardDiff.reingresos} volvieron</strong> ·{' '}
+                    <strong className="text-amber-400">
+                      {wizardDiff.subieron + wizardDiff.bajaron + wizardDiff.cambioMixto} precios
+                    </strong>{' '}
+                    · <strong className="text-[#F4F6F9]">{wizardDiff.cambioStock} stock</strong> ·{' '}
+                    <strong className="text-red-400">{unavailableInWizard.length} no disponibles</strong>
+                  </div>
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    {unavailableInWizard.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const txt = buildUnavailableReportText(
+                            unavailableInWizard,
+                            previousSnapshot?.fecha_catalogo ?? '',
+                            activeSnapshot.fecha_catalogo
+                          );
+                          downloadTextFile('paso2_no_disponibles_CAMBIOS.txt', txt, 'text/plain;charset=utf-8');
+                          notify(`Descargada lista para desactivar (${unavailableInWizard.length})`, 'success');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold text-white bg-red-500/80 hover:bg-red-500"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Desactivar ({unavailableInWizard.length})</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('comparador')}
+                      className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium text-[#33C6F4] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4]/50"
+                    >
+                      Ver comparador
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <label className="block space-y-1.5 sm:col-span-2">
-                <span className="text-[12px] text-[#98A1B0]">Marca a procesar</span>
+                <span className="text-[12px] text-[#98A1B0]">¿Qué deseas procesar?</span>
                 <select
                   value={marca}
                   onChange={(e) => setMarca(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-lg bg-[#111215] border border-[#282C35] text-[13.5px] text-[#F4F6F9] focus:outline-none focus:border-[#33C6F4]"
                 >
+                  {wizardDiff && (
+                    <>
+                      <option value="SOLO_NUEVOS">
+                        ★ SOLO NUEVOS Y REINGRESOS ({wizardDiff.nuevos + wizardDiff.reingresos} para publicar)
+                      </option>
+                      <option value="SOLO_CAMBIOS">
+                        ★ SOLO CAMBIOS DISPONIBLES (
+                        {
+                          wizardDiff.entries.filter(
+                            (e) =>
+                              e.status !== 'sin_cambios' &&
+                              e.status !== 'eliminado' &&
+                              e.status !== 'agotado'
+                          ).length
+                        }{' '}
+                        repuestos — excluye agotados)
+                      </option>
+                    </>
+                  )}
                   <option value="TODAS">TODAS ({activeSnapshot.totalItems} repuestos)</option>
                   {brandStats.map((b) => (
                     <option key={b.marca} value={b.marca}>
@@ -688,7 +794,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               </table>
               {brandItems.length > 6 && (
                 <div className="px-3.5 py-2 border-t border-[#232730] text-[11.5px] text-[#7D8798]">
-                  Mostrando 6 de {brandItems.length} repuestos de {marca}.
+                  Mostrando 6 de {brandItems.length} repuestos de {effectiveMarcaLabel}.
                 </div>
               )}
             </div>
@@ -703,7 +809,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 Paso 3 · Extrae las fotos de Mercado Libre
               </h2>
               <p className="text-[13.5px] text-[#98A1B0] mt-1">
-                Copia o descarga el script para <strong className="text-[#F4F6F9]">{marca}</strong> ({brandItems.length} ítems), ejecútalo en la consola de Mercado Libre y vuelve a subir el JSON descargado.
+                Copia o descarga el script para <strong className="text-[#F4F6F9]">{effectiveMarcaLabel}</strong> ({brandItems.length} ítems), ejecútalo en la consola de Mercado Libre y vuelve a subir el JSON descargado.
               </p>
             </div>
 
@@ -824,7 +930,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 {itemsWithPhotosCount > 0 && (
                   <div className="flex items-center gap-2 text-[12px] text-emerald-300">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{itemsWithPhotosCount} repuestos de {marca} ya tienen fotos listas.</span>
+                    <span>{itemsWithPhotosCount} repuestos de {effectiveMarcaLabel} ya tienen fotos listas.</span>
                   </div>
                 )}
               </div>

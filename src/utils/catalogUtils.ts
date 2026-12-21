@@ -92,6 +92,20 @@ function itemMatchKey(item: CatalogItem): string {
   return `${normalizeToken(item.marca)}::${normalizeToken(item.item)}`;
 }
 
+function hasKnownStock(item: CatalogItem): boolean {
+  const raw = (item.existencia ?? '').trim();
+  return raw !== '';
+}
+
+function isOutOfStock(item: CatalogItem): boolean {
+  const raw = (item.existencia ?? '').trim().toUpperCase();
+  if (!raw) return false;
+  if (raw === '0' || raw === '0.0' || raw === '0,0' || raw === 'AGOTADO' || raw === 'SIN STOCK' || raw === 'NO') {
+    return true;
+  }
+  return item.existenciaNum <= 0;
+}
+
 export function compareCatalogs(base: CatalogSnapshot, next: CatalogSnapshot): DiffSummary {
   const baseMap = new Map<string, CatalogItem>();
   for (const item of base.items) {
@@ -105,10 +119,12 @@ export function compareCatalogs(base: CatalogSnapshot, next: CatalogSnapshot): D
 
   const entries: DiffEntry[] = [];
   let nuevos = 0;
+  let reingresos = 0;
   let subieron = 0;
   let bajaron = 0;
   let cambioMixto = 0;
   let cambioStock = 0;
+  let agotados = 0;
   let eliminados = 0;
   let sinCambios = 0;
 
@@ -141,8 +157,19 @@ export function compareCatalogs(base: CatalogSnapshot, next: CatalogSnapshot): D
     const p2Changed = Math.abs(diffP2) >= 0.005;
     const stockChanged = nItem.existencia.trim() !== bItem.existencia.trim();
 
+    const prevKnown = hasKnownStock(bItem);
+    const nextKnown = hasKnownStock(nItem);
+    const prevOut = prevKnown && isOutOfStock(bItem);
+    const nextOut = nextKnown && isOutOfStock(nItem);
+
     let status: DiffStatus = 'sin_cambios';
-    if (p1Changed || p2Changed) {
+    if (prevKnown && nextKnown && !prevOut && nextOut) {
+      status = 'agotado';
+      agotados++;
+    } else if (prevKnown && nextKnown && prevOut && !nextOut) {
+      status = 'reingreso';
+      reingresos++;
+    } else if (p1Changed || p2Changed) {
       if ((diffP1 > 0 && diffP2 < 0) || (diffP1 < 0 && diffP2 > 0)) {
         status = 'cambio_mixto';
         cambioMixto++;
@@ -199,12 +226,14 @@ export function compareCatalogs(base: CatalogSnapshot, next: CatalogSnapshot): D
 
   const order: Record<DiffStatus, number> = {
     nuevo: 0,
-    subio: 1,
-    bajo: 2,
-    cambio_mixto: 3,
-    cambio_stock: 4,
-    eliminado: 5,
-    sin_cambios: 6,
+    reingreso: 1,
+    subio: 2,
+    bajo: 3,
+    cambio_mixto: 4,
+    cambio_stock: 5,
+    agotado: 6,
+    eliminado: 7,
+    sin_cambios: 8,
   };
 
   entries.sort((a, b) => {
@@ -217,14 +246,48 @@ export function compareCatalogs(base: CatalogSnapshot, next: CatalogSnapshot): D
     totalBase: base.items.length,
     totalNew: next.items.length,
     nuevos,
+    reingresos,
     subieron,
     bajaron,
     cambioMixto,
     cambioStock,
+    agotados,
     eliminados,
     sinCambios,
     entries,
   };
+}
+
+export function buildUnavailableReportText(
+  entries: DiffEntry[],
+  baseFecha: string,
+  nextFecha: string
+): string {
+  const unavailable = entries.filter((e) => e.status === 'eliminado' || e.status === 'agotado');
+  const lines: string[] = [
+    'TWOSTOCK — PRODUCTOS NO DISPONIBLES (QUITAR DISPONIBILIDAD)',
+    `Comparación: ${baseFecha}  →  ${nextFecha}`,
+    `Total a desactivar / pausar: ${unavailable.length}`,
+    '============================================================',
+    '',
+  ];
+  if (unavailable.length === 0) {
+    lines.push('No hay productos eliminados ni agotados entre estas dos listas.');
+    return lines.join('\n');
+  }
+  unavailable.forEach((e, idx) => {
+    const motivo = e.status === 'agotado' ? 'Stock pasó a 0' : 'Salió de la lista nueva';
+    const stockInfo =
+      e.status === 'agotado' && e.prev && e.next
+        ? `Stock: ${e.prev.existencia} → ${e.next.existencia}`
+        : `Stock anterior: ${e.prev?.existencia ?? '—'}`;
+    lines.push(
+      `${String(idx + 1).padStart(3, '0')}. [${e.marca}] ${e.codigo} — ${e.item}`,
+      `     Motivo: ${motivo} | ${stockInfo}`,
+      ''
+    );
+  });
+  return lines.join('\n');
 }
 
 export function buildExportJson(
@@ -1636,6 +1699,144 @@ def marcar_preferencias_entrega(page, silencioso_si_no_hay: bool = False) -> int
     return marcadas
 
 
+def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000):
+    """Localiza botones de acción de Facebook ('Siguiente', 'Publicar') sin falsos positivos."""
+    objetivos_norm = {normalizar_texto(t) for t in textos_objetivo if (t or "").strip()}
+    fin = time.time() + (timeout_ms / 1000.0)
+
+    while time.time() < fin:
+        primer_deshabilitado = None
+
+        # 1) Búsqueda directa por aria-label exacto
+        for txt in textos_objetivo:
+            for sel in (
+                f'div[role="button"][aria-label="{txt}"]',
+                f'button[aria-label="{txt}"]',
+                f'[role="button"][aria-label="{txt}"]',
+                f'[aria-label="{txt}"]',
+            ):
+                loc = page.locator(sel)
+                try:
+                    total = min(loc.count(), 10)
+                except Exception:
+                    continue
+                for i in range(total):
+                    el = loc.nth(i)
+                    try:
+                        if not el.is_visible():
+                            continue
+                        deshab = (el.get_attribute("aria-disabled") or "").lower() == "true" or bool(
+                            el.is_disabled() if el.evaluate("e => e.tagName === 'BUTTON'") else False
+                        )
+                        if not deshab:
+                            return el
+                        if primer_deshabilitado is None:
+                            primer_deshabilitado = el
+                    except Exception:
+                        continue
+
+        # 2) Búsqueda por texto exacto normalizado en botones visibles
+        for sel in ('div[role="button"]', 'button', 'a[role="button"]'):
+            loc = page.locator(sel)
+            try:
+                total = min(loc.count(), 100)
+            except Exception:
+                continue
+            for i in range(total):
+                el = loc.nth(i)
+                try:
+                    if not el.is_visible():
+                        continue
+                    txt = (el.inner_text(timeout=400) or "").strip()
+                    if not txt or len(txt) > 35:
+                        continue
+                    if normalizar_texto(txt) not in objetivos_norm:
+                        continue
+                    deshab = (el.get_attribute("aria-disabled") or "").lower() == "true" or bool(
+                        el.is_disabled() if el.evaluate("e => e.tagName === 'BUTTON'") else False
+                    )
+                    if not deshab:
+                        return el
+                    if primer_deshabilitado is None:
+                        primer_deshabilitado = el
+                except Exception:
+                    continue
+
+        if primer_deshabilitado is not None:
+            # Sigue esperando un poco por si Facebook termina de habilitarlo
+            time.sleep(0.5)
+            continue
+        time.sleep(0.35)
+
+    # Si no se habilitó pero sí existe en pantalla, devolvemos el deshabilitado para informar mejor
+    for sel in ('div[role="button"]', 'button', 'a[role="button"]'):
+        loc = page.locator(sel)
+        try:
+            total = min(loc.count(), 100)
+        except Exception:
+            continue
+        for i in range(total):
+            el = loc.nth(i)
+            try:
+                if not el.is_visible():
+                    continue
+                txt = (el.inner_text(timeout=400) or "").strip()
+                aria = (el.get_attribute("aria-label") or "").strip()
+                if normalizar_texto(txt) in objetivos_norm or normalizar_texto(aria) in objetivos_norm:
+                    return el
+            except Exception:
+                continue
+    return None
+
+
+def boton_esta_deshabilitado(btn) -> bool:
+    try:
+        if (btn.get_attribute("aria-disabled") or "").lower() == "true":
+            return True
+        if btn.evaluate("e => e.tagName === 'BUTTON'") and btn.is_disabled():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def avanzar_con_siguiente(page) -> bool:
+    """Hace clic en 'Siguiente' / 'Next' hasta llegar al paso donde aparece 'Publicar'."""
+    avanzo = False
+    for paso in range(2):
+        # Si ya está visible el botón Publicar, no hace falta seguir buscando Siguiente
+        ya_publicar = buscar_boton_accion(page, ["Publicar", "Publish"], timeout_ms=1200)
+        if ya_publicar:
+            return avanzo
+
+        btn_sig = buscar_boton_accion(page, ["Siguiente", "Next"], timeout_ms=5000)
+        if not btn_sig:
+            if paso == 0:
+                print("   ℹ No se encontró el botón 'Siguiente' (puede que ya estés en el paso de Publicar).")
+            break
+
+        try:
+            btn_sig.scroll_into_view_if_needed(timeout=2500)
+        except Exception:
+            pass
+
+        if boton_esta_deshabilitado(btn_sig):
+            print("   ⚠ El botón 'Siguiente' está deshabilitado (verifica si falta un campo obligatorio o terminan de subir las fotos).")
+            break
+
+        try:
+            btn_sig.click(timeout=4000)
+        except Exception:
+            btn_sig.click(force=True, timeout=3000)
+
+        avanzo = True
+        print("   ✓ Clic en 'Siguiente'")
+        pausa_humana(1.8, 3.0)
+        marcar_preferencias_entrega(page, silencioso_si_no_hay=True)
+
+    return avanzo
+
+
 def esperar_sesion_fb(page) -> None:
     page.goto(URL_CREAR_ITEM, wait_until="domcontentloaded", timeout=60000)
     pausa_humana(2.0, 3.5)
@@ -1786,6 +1987,7 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
                     pass
 
         marcar_preferencias_entrega(page)
+        avanzar_con_siguiente(page)
 
         if not auto_publicar:
             print(f"\\n   ✋ Revisa el anuncio en el navegador ({pub['titulo']} | \${pub['precio_fb']}).")
@@ -1797,41 +1999,20 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
                 return "omitido"
             return "publicado"
 
-        # Flujo automático: Siguiente (si aparece) -> Publicar
-        for _ in range(2):
-            btn_sig = localizar_primero(
-                page,
-                [
-                    'div[aria-label="Siguiente"][role="button"]',
-                    'div[aria-label="Next"][role="button"]',
-                    'button:has-text("Siguiente")',
-                    'button:has-text("Next")',
-                ],
-                timeout_ms=4000,
-            )
-            if btn_sig and not btn_sig.get_attribute("aria-disabled") == "true":
-                btn_sig.click()
-                pausa_humana(1.8, 3.0)
-                marcar_preferencias_entrega(page, silencioso_si_no_hay=True)
-            else:
-                break
-
-        btn_pub = localizar_primero(
-            page,
-            [
-                'div[aria-label="Publicar"][role="button"]',
-                'div[aria-label="Publish"][role="button"]',
-                'button:has-text("Publicar")',
-                'button:has-text("Publish")',
-            ],
-            timeout_ms=10000,
-        )
+        btn_pub = buscar_boton_accion(page, ["Publicar", "Publish"], timeout_ms=10000)
         if not btn_pub:
-            raise RuntimeError("No se encontró el botón 'Publicar'. Verifica categoría o sesión.")
-        if btn_pub.get_attribute("aria-disabled") == "true":
+            raise RuntimeError("No se encontró el botón 'Publicar' tras avanzar con 'Siguiente'. Revisa categoría o campos obligatorios.")
+        try:
+            btn_pub.scroll_into_view_if_needed(timeout=2500)
+        except Exception:
+            pass
+        if boton_esta_deshabilitado(btn_pub):
             raise RuntimeError("El botón 'Publicar' está deshabilitado (falta un campo obligatorio).")
 
-        btn_pub.click()
+        try:
+            btn_pub.click(timeout=4000)
+        except Exception:
+            btn_pub.click(force=True, timeout=3000)
         pausa_humana(4.5, 7.0)
         if "/marketplace/create" in page.url.lower():
             error_vis = localizar_primero(
@@ -1924,26 +2105,45 @@ def main() -> None:
     errores = 0
 
     with sync_playwright() as p:
-        launch_kwargs = {
+        base_kwargs = {
             "user_data_dir": str(PERFIL_CHROME.resolve()),
             "headless": False,
             "viewport": {"width": 1366, "height": 900},
             "args": ["--disable-blink-features=AutomationControlled"],
             "locale": "es-VE",
         }
-        try:
-            context = p.chromium.launch_persistent_context(channel="chrome", **launch_kwargs)
-        except Exception:
+        sandbox_kwargs = {
+            **base_kwargs,
+            "chromium_sandbox": True,
+            "ignore_default_args": ["--enable-automation", "--no-sandbox"],
+        }
+        intentos = [
+            {"channel": "chrome", **sandbox_kwargs},
+            sandbox_kwargs,
+        ]
+        if sys.platform == "linux":
+            intentos.extend([
+                {"channel": "chrome", **base_kwargs},
+                base_kwargs,
+            ])
+
+        context = None
+        ultimo_error = None
+        for opts in intentos:
             try:
-                context = p.chromium.launch_persistent_context(**launch_kwargs)
+                context = p.chromium.launch_persistent_context(**opts)
+                break
             except Exception as exc_nav:
-                print(
-                    "\\n❌ No se pudo abrir Google Chrome ni Chromium de Playwright.\\n"
-                    "   Ejecuta en consola:\\n"
-                    "   playwright install chromium\\n"
-                    f"   Detalle técnico: {exc_nav}"
-                )
-                sys.exit(1)
+                ultimo_error = exc_nav
+
+        if context is None:
+            print(
+                "\\n❌ No se pudo abrir Google Chrome ni Chromium de Playwright.\\n"
+                "   Ejecuta en consola:\\n"
+                "   playwright install chromium\\n"
+                f"   Detalle técnico: {ultimo_error}"
+            )
+            sys.exit(1)
 
         page = context.pages[0] if context.pages else context.new_page()
         try:
