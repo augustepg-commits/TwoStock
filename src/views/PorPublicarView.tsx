@@ -68,7 +68,7 @@ export const PorPublicarView: React.FC = () => {
     filename: string;
     count: number;
   } | null>(null);
-  const [fbAuto, setFbAuto] = useState(false);
+  const [fbAuto, setFbAuto] = useState(true);
   const [fbPriceMode, setFbPriceMode] = useState<'venta' | 'costo'>('venta');
 
   const brands = useMemo(

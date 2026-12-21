@@ -1047,7 +1047,7 @@ export function buildFacebookMarketplaceScript(options: FacebookPublishOptions =
 } {
   const marcaFiltro = (options.marca ?? 'TODAS').trim() || 'TODAS';
   const carpetaOrigen = options.carpeta_origen?.trim() || 'publicaciones por publicar';
-  const autoPublicar = Boolean(options.auto_publicar);
+  const autoPublicar = options.auto_publicar !== false;
   const modoPrecio = options.modo_precio === 'costo' ? 'costo' : 'venta';
   const categoriaFb = options.categoria_fb?.trim() || 'Autopartes y accesorios';
   const estadoFb = options.estado_fb || 'Nuevo';
@@ -1846,8 +1846,131 @@ def avanzar_con_siguiente(page) -> bool:
         print("   ✓ Clic en 'Siguiente'")
         pausa_humana(1.8, 3.0)
         marcar_preferencias_entrega(page, silencioso_si_no_hay=True)
+        marcar_grupos_marketplace(page)
 
     return avanzo
+
+
+def marcar_grupos_marketplace(page, limite_grupos: int = 20) -> int:
+    """Marca las casillas de los grupos en 'En tus grupos' (hasta 20 grupos) sin desmarcar."""
+    marcados = 0
+    vistos = 0
+
+    # Esperar brevemente si la sección 'En tus grupos' está terminando de cargar
+    hay_grupos = False
+    for _ in range(6):
+        try:
+            if page.locator(
+                ':is(h1, h2, h3, span, div):text-matches("En tus grupos|Puedes publicar en hasta|In your groups", "i")'
+            ).count() > 0:
+                hay_grupos = True
+                break
+        except Exception:
+            pass
+        time.sleep(0.35)
+
+    if not hay_grupos:
+        return 0
+
+    casillas = page.locator('input[type="checkbox"], [role="checkbox"]')
+    try:
+        total = min(casillas.count(), 80)
+    except Exception:
+        total = 0
+
+    for i in range(total):
+        if vistos >= limite_grupos:
+            break
+        cb = casillas.nth(i)
+        try:
+            if not cb.is_visible():
+                continue
+            texto_fila = cb.evaluate(
+                r"""(el) => {
+                    const partes = [];
+                    if (el.getAttribute('aria-label')) partes.push(el.getAttribute('aria-label'));
+                    const lblBy = el.getAttribute('aria-labelledby');
+                    if (lblBy) {
+                        for (const id of lblBy.split(/\s+/)) {
+                            const ref = document.getElementById(id);
+                            if (ref && ref.innerText) partes.push(ref.innerText);
+                        }
+                    }
+                    let nodo = el;
+                    let mejor = el.parentElement;
+                    for (let depth = 0; depth < 6 && nodo && nodo.parentElement; depth++) {
+                        const padre = nodo.parentElement;
+                        const cnt = padre.querySelectorAll('input[type="checkbox"], [role="checkbox"]').length;
+                        if (cnt === 1) {
+                            mejor = padre;
+                            nodo = padre;
+                        } else {
+                            break;
+                        }
+                    }
+                    if (mejor && mejor.innerText) partes.push(mejor.innerText);
+                    return partes.join(' ');
+                }"""
+            )
+            txt_raw = str(texto_fila or "").strip()
+            norm = normalizar_texto(txt_raw)
+            if not norm:
+                continue
+
+            # Identificar filas reales de grupos (muestran "miembros" / "privado" / "publico")
+            # y excluir preferencias de entrega o controles no relacionados
+            if any(
+                excluir in norm
+                for excluir in (
+                    "ocultar a amigos",
+                    "hide from friends",
+                    "encuentro en un lugar publico",
+                    "retiro en la puerta",
+                    "entrega en la puerta",
+                    "public meetup",
+                    "door pickup",
+                    "door dropoff",
+                )
+            ):
+                continue
+
+            es_grupo = any(
+                pista in norm for pista in ("miembro", "member", "privado", "publico", "private", "public")
+            )
+            if not es_grupo:
+                continue
+
+            vistos += 1
+            esta_marcado = False
+            try:
+                es_input = cb.evaluate("el => el.tagName === 'INPUT'")
+                if es_input:
+                    esta_marcado = bool(cb.is_checked())
+                else:
+                    esta_marcado = (cb.get_attribute("aria-checked") or "").lower() == "true"
+            except Exception:
+                esta_marcado = (cb.get_attribute("aria-checked") or "").lower() == "true"
+
+            if esta_marcado:
+                continue
+
+            try:
+                cb.scroll_into_view_if_needed(timeout=2500)
+            except Exception:
+                pass
+            try:
+                cb.click(timeout=3000)
+            except Exception:
+                cb.click(force=True, timeout=2500)
+
+            marcados += 1
+            nombre_grupo = txt_raw.splitlines()[0].strip()[:60]
+            print(f"   ✓ Grupo marcado: {nombre_grupo}")
+            pausa_humana(0.25, 0.5)
+        except Exception:
+            continue
+
+    return marcados
 
 
 def esperar_sesion_fb(page) -> None:
@@ -2001,6 +2124,9 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
 
         marcar_preferencias_entrega(page)
         avanzar_con_siguiente(page)
+        nuevos_grupos = marcar_grupos_marketplace(page)
+        if nuevos_grupos > 0:
+            pausa_humana(0.6, 1.1)
 
         if not auto_publicar:
             print(f"\\n   ✋ Revisa el anuncio en el navegador ({pub['titulo']} | \${pub['precio_fb']}).")
@@ -2026,6 +2152,7 @@ def publicar_item(page, pub: dict, auto_publicar: bool) -> str:
             btn_pub.click(timeout=4000)
         except Exception:
             btn_pub.click(force=True, timeout=3000)
+        print("   ✓ Clic en 'Publicar'")
         pausa_humana(4.5, 7.0)
         if "/marketplace/create" in page.url.lower():
             error_vis = localizar_primero(
@@ -2084,7 +2211,7 @@ def main() -> None:
     ]
     tanda = pendientes[:limite]
 
-    print("🚀 TwoStock Paso 5 v2.5 (sandbox activo · ventana maximizada)")
+    print("🚀 TwoStock Paso 5 v2.7 (sandbox activo · grupos + Publicar automático)")
     print(f"📂 Origen: {base.resolve()}")
     print(f"📋 Carpetas detectadas: {len(todos)} | Pendientes: {len(pendientes)} | Esta tanda: {len(tanda)}")
     print(f"⚙ Modo: {'AUTO-PUBLICAR' if auto_publicar else 'REVISAR ANTES DE PUBLICAR'} | Precio: {MODO_PRECIO}")

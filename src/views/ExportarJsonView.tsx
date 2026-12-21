@@ -62,7 +62,7 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
 
   // Step 5 (Facebook Marketplace) options
-  const [fbAutoPublicar, setFbAutoPublicar] = useState<boolean>(false);
+  const [fbAutoPublicar, setFbAutoPublicar] = useState<boolean>(true);
   const [fbModoPrecio, setFbModoPrecio] = useState<'venta' | 'costo'>('venta');
   const [fbCategoria, setFbCategoria] = useState<string>('Autopartes y accesorios');
   const [fbEstado, setFbEstado] = useState<'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado'>('Nuevo');
