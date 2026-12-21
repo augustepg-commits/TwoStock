@@ -55,6 +55,7 @@ interface WizardPersistedState {
   marca: string;
   fotosPorItem: number;
   fbAuto: boolean;
+  fbAutoDefaultV2?: boolean;
   fbPriceMode: 'venta' | 'costo';
   fbCategoria: string;
   fbEstado: 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado';
@@ -140,7 +141,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Step 5 FB options
-  const [fbAuto, setFbAuto] = useState<boolean>(saved.fbAuto ?? true);
+  const [fbAuto, setFbAuto] = useState<boolean>(saved.fbAutoDefaultV2 ? (saved.fbAuto ?? true) : true);
   const [fbPriceMode, setFbPriceMode] = useState<'venta' | 'costo'>(saved.fbPriceMode ?? 'venta');
   const [fbCategoria, setFbCategoria] = useState<string>(saved.fbCategoria ?? 'Autopartes y accesorios');
   const [fbEstado, setFbEstado] = useState<'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado'>(
@@ -167,6 +168,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         marca,
         fotosPorItem,
         fbAuto,
+        fbAutoDefaultV2: true,
         fbPriceMode,
         fbCategoria,
         fbEstado,

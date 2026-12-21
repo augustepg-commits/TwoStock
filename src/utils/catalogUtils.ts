@@ -1767,7 +1767,7 @@ def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000
     while time.time() < fin:
         primer_deshabilitado = None
 
-        # 1) Búsqueda nativa Playwright por rol + nombre exacto (más rápida y sin límite de 100)
+        # 1) Búsqueda nativa Playwright por rol + nombre exacto (de abajo hacia arriba para priorizar el pie del formulario)
         for txt in textos_objetivo:
             patron_exacto = re.compile(rf"^\\s*{re.escape(txt)}\\s*$", re.IGNORECASE)
             loc_rol = page.get_by_role("button", name=patron_exacto)
@@ -1775,10 +1775,13 @@ def buscar_boton_accion(page, textos_objetivo: list[str], timeout_ms: int = 8000
                 total_rol = min(loc_rol.count(), 20)
             except Exception:
                 total_rol = 0
-            for i in range(total_rol):
+            for i in range(total_rol - 1, -1, -1):
                 el = loc_rol.nth(i)
                 try:
                     if not el.is_visible():
+                        continue
+                    box = el.bounding_box()
+                    if box and (box["width"] < 30 or box["height"] < 18):
                         continue
                     if not boton_esta_deshabilitado(el):
                         return el
@@ -1870,6 +1873,209 @@ def boton_esta_deshabilitado(btn) -> bool:
             return True
     except Exception:
         pass
+    return False
+
+
+def _publicacion_en_proceso(page) -> bool:
+    """Detecta si Facebook ya comenzó a procesar o terminó de publicar el anuncio."""
+    try:
+        if "/marketplace/create" not in page.url.lower():
+            return True
+    except Exception:
+        return True
+    try:
+        en_proceso = page.evaluate(r"""() => {
+            const txt = (document.body?.innerText || "").toLowerCase();
+            const frases = [
+                "publicación creada", "se publicó", "en revisión",
+                "listing published", "published to marketplace", "in review"
+            ];
+            if (frases.some(f => txt.includes(f))) return true;
+            const prog = document.querySelector('[role="progressbar"], [aria-busy="true"]');
+            if (prog) {
+                const r = prog.getBoundingClientRect();
+                if (r.width > 10 && r.height > 2 && r.bottom > window.innerHeight * 0.5) return true;
+            }
+            const pub = document.querySelector('[data-twostock-pub="1"]');
+            if (!pub) return true;
+            if ((pub.getAttribute("aria-disabled") || "").toLowerCase() === "true") return true;
+            return false;
+        }""")
+        return bool(en_proceso)
+    except Exception:
+        return False
+
+
+def _localizar_y_marcar_publicar(page) -> dict:
+    """Marca con data-twostock-pub='1' el botón exacto 'Publicar' del pie (junto a 'Anterior')."""
+    try:
+        res = page.evaluate(r"""() => {
+            document.querySelectorAll('[data-twostock-pub="1"]').forEach(el => el.removeAttribute('data-twostock-pub'));
+            const norm = (s) => (s || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/\\s+/g, " ").trim();
+            const esVisible = (el) => {
+                if (!el) return false;
+                const st = window.getComputedStyle(el);
+                if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity || "1") === 0) return false;
+                const r = el.getBoundingClientRect();
+                return r.width >= 45 && r.height >= 24;
+            };
+            const estaDeshab = (el) => {
+                if ((el.getAttribute("aria-disabled") || "").toLowerCase() === "true") return true;
+                if (el.tagName === "BUTTON" && el.disabled) return true;
+                return false;
+            };
+            const esTexto = (el, objetivos) => {
+                const t = norm(el.innerText);
+                const a = norm(el.getAttribute("aria-label"));
+                return objetivos.includes(t) || objetivos.includes(a);
+            };
+            const objPub = ["publicar", "publish"];
+            const objAnt = ["anterior", "previous", "atras", "back"];
+
+            const candidatos = Array.from(document.querySelectorAll('div[role="button"], button, a[role="button"]'));
+
+            // 1) Estrategia principal: botón 'Publicar' en la misma barra inferior que 'Anterior'
+            const anteriores = candidatos
+                .filter(el => esVisible(el) && esTexto(el, objAnt))
+                .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
+
+            for (const ant of anteriores) {
+                let nodo = ant.parentElement;
+                for (let nivel = 0; nivel < 8 && nodo; nivel++) {
+                    const pubsEnBarra = Array.from(nodo.querySelectorAll('div[role="button"], button, a[role="button"]'))
+                        .filter(el => esVisible(el) && esTexto(el, objPub));
+                    if (pubsEnBarra.length > 0) {
+                        const elegido = pubsEnBarra.find(el => !estaDeshab(el)) || pubsEnBarra[0];
+                        elegido.setAttribute("data-twostock-pub", "1");
+                        const r = elegido.getBoundingClientRect();
+                        return {
+                            found: true,
+                            disabled: estaDeshab(elegido),
+                            strategy: "pie_junto_anterior",
+                            label: (elegido.innerText || elegido.getAttribute("aria-label") || "").trim(),
+                            rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+                        };
+                    }
+                    nodo = nodo.parentElement;
+                }
+            }
+
+            // 2) Respaldo: botón 'Publicar' visible más abajo en la pantalla (prioriza habilitados)
+            const pubs = candidatos.filter(el => esVisible(el) && esTexto(el, objPub));
+            if (pubs.length > 0) {
+                pubs.sort((a, b) => {
+                    const da = estaDeshab(a) ? 1 : 0;
+                    const db = estaDeshab(b) ? 1 : 0;
+                    if (da !== db) return da - db;
+                    const ra = a.getBoundingClientRect();
+                    const rb = b.getBoundingClientRect();
+                    if (Math.abs(rb.bottom - ra.bottom) > 20) return rb.bottom - ra.bottom;
+                    return rb.width - ra.width;
+                });
+                const elegido = pubs[0];
+                elegido.setAttribute("data-twostock-pub", "1");
+                const r = elegido.getBoundingClientRect();
+                return {
+                    found: true,
+                    disabled: estaDeshab(elegido),
+                    strategy: "boton_inferior",
+                    label: (elegido.innerText || elegido.getAttribute("aria-label") || "").trim(),
+                    rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+                };
+            }
+
+            const visibles = candidatos
+                .filter(esVisible)
+                .map(el => (el.innerText || el.getAttribute("aria-label") || "").trim())
+                .filter(t => t && t.length <= 28);
+            return { found: false, disabled: false, strategy: "", label: "", visibles: [...new Set(visibles)].slice(-12) };
+        }""")
+        return res if isinstance(res, dict) else {"found": False}
+    except Exception:
+        return {"found": False}
+
+
+def pulsar_boton_publicar(page, timeout_ms: int = 12000) -> bool:
+    """Localiza y pulsa 'Publicar' usando 3 métodos escalonados hasta confirmar que Facebook respondió."""
+    fin = time.time() + (timeout_ms / 1000.0)
+    info: dict = {"found": False}
+
+    while time.time() < fin:
+        info = _localizar_y_marcar_publicar(page)
+        if info.get("found") and not info.get("disabled"):
+            break
+        time.sleep(0.45)
+
+    if not info.get("found"):
+        vis = info.get("visibles") or []
+        detalle = f" Botones visibles: {', '.join(vis)}" if vis else ""
+        raise RuntimeError(
+            "No se encontró el botón 'Publicar' tras avanzar con 'Siguiente'. "
+            f"Revisa categoría o campos obligatorios.{detalle}"
+        )
+
+    if info.get("disabled"):
+        raise RuntimeError("El botón 'Publicar' está deshabilitado (verifica si falta algún campo obligatorio).")
+
+    btn = page.locator('[data-twostock-pub="1"]').first
+    try:
+        btn.evaluate("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })")
+        time.sleep(0.3)
+    except Exception:
+        pass
+
+    estrategia = info.get("strategy") or "ok"
+
+    # Nivel 1: clic estándar de Playwright
+    try:
+        btn.click(timeout=4500)
+        print(f"   ✓ Clic en 'Publicar' ({estrategia})")
+        time.sleep(1.6)
+        if _publicacion_en_proceso(page):
+            return True
+    except Exception as exc:
+        print(f"   ℹ Reintentando clic en 'Publicar' con coordenadas ({exc.__class__.__name__})...")
+
+    # Nivel 2: clic real con el mouse sobre el centro exacto del botón
+    try:
+        box = btn.bounding_box()
+        if box and box["width"] > 0 and box["height"] > 0:
+            cx = box["x"] + box["width"] / 2.0
+            cy = box["y"] + box["height"] / 2.0
+            page.mouse.move(cx, cy, steps=5)
+            time.sleep(0.08)
+            page.mouse.down()
+            time.sleep(0.08)
+            page.mouse.up()
+            print("   ✓ Clic en 'Publicar' (mouse por coordenadas)")
+            time.sleep(1.8)
+            if _publicacion_en_proceso(page):
+                return True
+    except Exception:
+        pass
+
+    # Nivel 3: despacho directo de eventos pointer/mouse/click por JS
+    try:
+        disparado = page.evaluate(r"""() => {
+            const el = document.querySelector('[data-twostock-pub="1"]');
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const opts = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+            el.focus?.();
+            el.dispatchEvent(new PointerEvent("pointerdown", opts));
+            el.dispatchEvent(new MouseEvent("mousedown", opts));
+            el.dispatchEvent(new PointerEvent("pointerup", opts));
+            el.dispatchEvent(new MouseEvent("mouseup", opts));
+            el.click();
+            return true;
+        }""")
+        if disparado:
+            print("   ✓ Clic en 'Publicar' (evento JS directo)")
+            time.sleep(1.8)
+            return True
+    except Exception:
+        pass
+
     return False
 
 
@@ -2200,22 +2406,15 @@ def publicar_item(page, pub: dict, auto_publicar: bool, foto_cierre: Path | None
                 return "omitido"
             return "publicado"
 
-        btn_pub = buscar_boton_accion(page, ["Publicar", "Publish"], timeout_ms=10000)
-        if not btn_pub:
-            raise RuntimeError("No se encontró el botón 'Publicar' tras avanzar con 'Siguiente'. Revisa categoría o campos obligatorios.")
-        try:
-            btn_pub.scroll_into_view_if_needed(timeout=2500)
-        except Exception:
-            pass
-        if boton_esta_deshabilitado(btn_pub):
-            raise RuntimeError("El botón 'Publicar' está deshabilitado (falta un campo obligatorio).")
+        pulsar_boton_publicar(page, timeout_ms=12000)
 
-        try:
-            btn_pub.click(timeout=4000)
-        except Exception:
-            btn_pub.click(force=True, timeout=3000)
-        print("   ✓ Clic en 'Publicar'")
-        pausa_humana(4.5, 7.0)
+        # Esperar hasta 14s a que Facebook termine de enviar (tarda más si hay grupos marcados)
+        fin_envio = time.time() + 14.0
+        while time.time() < fin_envio:
+            if "/marketplace/create" not in page.url.lower():
+                return "publicado"
+            time.sleep(0.8)
+
         if "/marketplace/create" in page.url.lower():
             error_vis = localizar_primero(
                 page,
@@ -2274,7 +2473,7 @@ def main() -> None:
     tanda = pendientes[:limite]
 
     foto_cierre = obtener_foto_cierre(base)
-    print("🚀 TwoStock Paso 5 v2.8 (sandbox activo · foto final · grupos + Publicar automático)")
+    print("🚀 TwoStock Paso 5 v2.9 (sandbox activo · foto final · clic reforzado en Publicar)")
     print(f"📂 Origen: {base.resolve()}")
     print(f"📋 Carpetas detectadas: {len(todos)} | Pendientes: {len(pendientes)} | Esta tanda: {len(tanda)}")
     print(f"⚙ Modo: {'AUTO-PUBLICAR' if auto_publicar else 'REVISAR ANTES DE PUBLICAR'} | Precio: {MODO_PRECIO}")
