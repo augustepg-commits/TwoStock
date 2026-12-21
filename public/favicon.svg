@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ts-bracket-grad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#33C6F4" />
+      <stop offset="55%" stop-color="#3E82F7" />
+      <stop offset="100%" stop-color="#7C6AEF" />
+    </linearGradient>
+    <radialGradient id="ts-sphere-grad" cx="38%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#8DEEFF" />
+      <stop offset="32%" stop-color="#28A9F5" />
+      <stop offset="68%" stop-color="#2C4FA8" />
+      <stop offset="100%" stop-color="#27244E" />
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#111215" />
+  <path d="M12 24V17C12 14.2386 14.2386 12 17 12H24" stroke="url(#ts-bracket-grad)" stroke-width="4" stroke-linecap="round" />
+  <path d="M40 12H47C49.7614 12 52 14.2386 52 17V24" stroke="url(#ts-bracket-grad)" stroke-width="4" stroke-linecap="round" />
+  <path d="M52 40V47C52 49.7614 49.7614 52 47 52H40" stroke="url(#ts-bracket-grad)" stroke-width="4" stroke-linecap="round" />
+  <path d="M24 52H17C14.2386 52 12 49.7614 12 47V40" stroke="url(#ts-bracket-grad)" stroke-width="4" stroke-linecap="round" />
+  <circle cx="32" cy="32" r="14" fill="url(#ts-sphere-grad)" />
+  <ellipse cx="27" cy="25.5" rx="5" ry="3.4" transform="rotate(-24 27 25.5)" fill="#FFFFFF" fill-opacity="0.34" />
+</svg>

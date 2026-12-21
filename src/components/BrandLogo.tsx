@@ -58,13 +58,13 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, className
   return (
     <div className={`flex items-center shrink-0 overflow-hidden ${className}`}>
       {!imgFailed ? (
-        <div className="relative h-10 w-[166px] overflow-hidden rounded-md bg-[#111215]">
+        <div className="relative h-12 w-[184px] overflow-hidden rounded-md flex items-center">
           <img
             src={twostockLogo}
             alt="TwoStock"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover object-center scale-[1.08] mix-blend-lighten"
+            className="w-full h-full object-contain object-left scale-[0.94] mix-blend-lighten"
           />
         </div>
       ) : (
