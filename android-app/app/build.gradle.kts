@@ -7,12 +7,15 @@ android {
     namespace = "com.twostock.respuestas"
     compileSdk = 34
 
+    val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+    val appVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+
     defaultConfig {
         applicationId = "com.twostock.respuestas"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     buildTypes {

@@ -149,13 +149,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         titleBox.addView(TextView(this).apply {
-            text = "TwoStock Respuestas"
+            text = "TwoStock"
             setTextColor(textPrimary)
             textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
         })
+        val versionLabel = try {
+            val pInfo = packageManager.getPackageInfo(packageName, 0)
+            "v${pInfo.versionName ?: "1.0.0"}"
+        } catch (_: Exception) {
+            "v1.0.0"
+        }
         titleBox.addView(TextView(this).apply {
-            text = "Auto-respuestas en segundo plano"
+            text = "$versionLabel · Auto-respuestas en segundo plano"
             setTextColor(textSecondary)
             textSize = 12f
         })
