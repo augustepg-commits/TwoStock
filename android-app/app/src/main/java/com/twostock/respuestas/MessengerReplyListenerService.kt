@@ -1,6 +1,7 @@
 package com.twostock.respuestas
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 class MessengerReplyListenerService : NotificationListenerService() {
@@ -21,8 +23,9 @@ class MessengerReplyListenerService : NotificationListenerService() {
         if (sbn == null) return
         if (!ReplyStore.isServiceActive(this)) return
 
+        val pkg = sbn.packageName ?: return
         val config = ReplyStore.loadConfig(this)
-        if (!config.appsEscuchadas.contains(sbn.packageName)) return
+        if (!config.appsEscuchadas.contains(pkg)) return
 
         val notification = sbn.notification ?: return
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
@@ -39,6 +42,32 @@ class MessengerReplyListenerService : NotificationListenerService() {
         if (isFromSelf || sender.isBlank() || incomingText.isBlank()) return
         if (isSystemNotice(incomingText)) return
 
+        val senderKey = ReplyEngine.normalize(sender)
+
+        // Cache notification contentIntent so tapping an activity item opens that exact chat
+        notification.contentIntent?.let { ci ->
+            cacheChatIntent(pkg, senderKey, ci)
+        }
+
+        val msgHash = sha1("$pkg|$senderKey|${ReplyEngine.normalize(incomingText)}")
+        if (ReplyStore.wasRecentlyProcessed(this, msgHash)) return
+        ReplyStore.markHashProcessed(this, msgHash)
+
+        if (ReplyStore.isChatIgnored(config, sender)) {
+            ReplyStore.appendActivity(
+                this,
+                sender,
+                incomingText,
+                "",
+                "Omitido (chat ignorado)",
+                true,
+                pkg,
+                senderKey
+            )
+            notifyUiUpdated()
+            return
+        }
+
         val replyAction = findReplyAction(notification)
         if (replyAction == null) {
             ReplyStore.appendActivity(
@@ -47,39 +76,71 @@ class MessengerReplyListenerService : NotificationListenerService() {
                 incomingText,
                 "",
                 "Sin botón de respuesta directa",
-                true
+                true,
+                pkg,
+                senderKey
             )
             notifyUiUpdated()
             return
         }
 
-        val senderKey = ReplyEngine.normalize(sender)
-        val msgHash = sha1("$senderKey|${ReplyEngine.normalize(incomingText)}")
-
-        if (ReplyStore.wasRecentlyProcessed(this, msgHash)) return
-        ReplyStore.markHashProcessed(this, msgHash)
-
         if (ReplyEngine.isQuietHoursActive(config)) {
-            ReplyStore.appendActivity(this, sender, incomingText, "", "Omitido (horario de silencio)", true)
+            ReplyStore.appendActivity(
+                this,
+                sender,
+                incomingText,
+                "",
+                "Omitido (horario de silencio)",
+                true,
+                pkg,
+                senderKey
+            )
             notifyUiUpdated()
             return
         }
 
-        if (ReplyStore.getRecentHourCount(this) >= config.maxPorHora) {
-            ReplyStore.appendActivity(this, sender, incomingText, "", "Omitido (límite por hora)", true)
+        if (config.maxPorHora > 0 && ReplyStore.getRecentHourCount(this) >= config.maxPorHora) {
+            ReplyStore.appendActivity(
+                this,
+                sender,
+                incomingText,
+                "",
+                "Omitido (límite por hora)",
+                true,
+                pkg,
+                senderKey
+            )
             notifyUiUpdated()
             return
         }
 
         if (ReplyStore.isSenderInCooldown(this, senderKey, config.cooldownChatSeg)) {
-            ReplyStore.appendActivity(this, sender, incomingText, "", "Omitido (enfriamiento)", true)
+            ReplyStore.appendActivity(
+                this,
+                sender,
+                incomingText,
+                "",
+                "Omitido (enfriamiento)",
+                true,
+                pkg,
+                senderKey
+            )
             notifyUiUpdated()
             return
         }
 
-        val evaluation = ReplyEngine.evaluate(incomingText, config, sbn.packageName)
+        val evaluation = ReplyEngine.evaluate(incomingText, config, pkg)
         if (evaluation.skipped || evaluation.reply.isBlank()) {
-            ReplyStore.appendActivity(this, sender, incomingText, "", evaluation.ruleName, true)
+            ReplyStore.appendActivity(
+                this,
+                sender,
+                incomingText,
+                "",
+                evaluation.ruleName,
+                true,
+                pkg,
+                senderKey
+            )
             notifyUiUpdated()
             return
         }
@@ -94,7 +155,9 @@ class MessengerReplyListenerService : NotificationListenerService() {
 
         handler.postDelayed({
             if (!ReplyStore.isServiceActive(this)) return@postDelayed
-            if (ReplyStore.getRecentHourCount(this) >= config.maxPorHora) return@postDelayed
+            if (config.maxPorHora > 0 && ReplyStore.getRecentHourCount(this) >= config.maxPorHora) {
+                return@postDelayed
+            }
             val sent = sendRemoteReply(replyAction, evaluation.reply)
             if (sent) {
                 ReplyStore.recordSentTimestamp(this)
@@ -105,7 +168,9 @@ class MessengerReplyListenerService : NotificationListenerService() {
                     incomingText,
                     evaluation.reply,
                     evaluation.ruleName,
-                    false
+                    false,
+                    pkg,
+                    senderKey
                 )
             } else {
                 ReplyStore.appendActivity(
@@ -114,7 +179,9 @@ class MessengerReplyListenerService : NotificationListenerService() {
                     incomingText,
                     "",
                     "Error al enviar vía notificación",
-                    true
+                    true,
+                    pkg,
+                    senderKey
                 )
             }
             notifyUiUpdated()
@@ -148,7 +215,6 @@ class MessengerReplyListenerService : NotificationListenerService() {
             .filter { it.isNotEmpty() }
             .toSet()
 
-        // Handle stacked MessagingStyle notifications by grabbing the very last message
         @Suppress("DEPRECATION")
         val rawMessages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
         if (!rawMessages.isNullOrEmpty()) {
@@ -253,5 +319,18 @@ class MessengerReplyListenerService : NotificationListenerService() {
 
     companion object {
         const val ACTION_ACTIVITY_UPDATED = "com.twostock.respuestas.ACTIVITY_UPDATED"
+        private val chatIntents = ConcurrentHashMap<String, PendingIntent>()
+
+        private fun cacheChatIntent(pkg: String, senderKey: String, pendingIntent: PendingIntent) {
+            if (chatIntents.size > 120) {
+                chatIntents.clear()
+            }
+            chatIntents["$pkg|$senderKey"] = pendingIntent
+        }
+
+        fun getChatIntent(pkg: String, senderKey: String): PendingIntent? {
+            if (senderKey.isBlank()) return null
+            return chatIntents["$pkg|$senderKey"]
+        }
     }
 }

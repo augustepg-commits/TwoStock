@@ -51,7 +51,10 @@ data class AppConfig(
     val aprendizaje: List<LearnedCorrection> = emptyList(),
     val silencioActivo: Boolean = false,
     val silencioInicioHora: Int = 22,
-    val silencioFinHora: Int = 7
+    val silencioFinHora: Int = 7,
+    val enviarRespaldoSinRegla: Boolean = false,
+    val ignorarFrasesVendedor: Boolean = true,
+    val chatsIgnorados: Set<String> = emptySet()
 )
 
 data class ReplyEvaluation(
@@ -67,7 +70,9 @@ data class ActivityLogEntry(
     val reply: String,
     val ruleName: String,
     val timeLabel: String,
-    val skipped: Boolean
+    val skipped: Boolean,
+    val sourcePackage: String = "",
+    val senderKey: String = ""
 )
 
 object ReplyStore {
@@ -80,11 +85,13 @@ object ReplyStore {
     private const val KEY_RECENT_HASHES = "recent_hashes_json"
     private const val KEY_LOCAL_TRAINING = "local_training_json"
     private const val KEY_LOCAL_POSITIVES = "local_positives_json"
+    private const val KEY_DAILY_DATE = "daily_count_date"
+    private const val KEY_DAILY_COUNT = "daily_count_value"
 
     private const val DEFAULT_CONFIG_JSON = """
 {
   "app": "TwoStock Respuestas Android",
-  "version": 1,
+  "version": 2,
   "negocio": {
     "ubicacion": "San Diego, Carabobo, Venezuela",
     "contacto": "WhatsApp: +58 412 443 1998",
@@ -95,9 +102,12 @@ object ReplyStore {
   "seguridad": {
     "pausaMinSeg": 5,
     "pausaMaxSeg": 12,
-    "maxPorHora": 30,
+    "maxPorHora": 0,
     "cooldownChatSeg": 120,
     "omitirAgradecimientosCortos": true,
+    "enviarRespaldoSinRegla": false,
+    "ignorarFrasesVendedor": true,
+    "chatsIgnorados": [],
     "appsEscuchadas": ["com.facebook.orca"]
   },
   "reglas": [
@@ -281,7 +291,9 @@ object ReplyStore {
         silencioActivo: Boolean,
         silencioInicioHora: Int,
         silencioFinHora: Int,
-        appsEscuchadas: Set<String>
+        appsEscuchadas: Set<String>,
+        enviarRespaldoSinRegla: Boolean = false,
+        ignorarFrasesVendedor: Boolean = true
     ) {
         val safeMin = pausaMinSeg.coerceIn(1, 120)
         val safeMax = pausaMaxSeg.coerceIn(safeMin, 300)
@@ -290,15 +302,60 @@ object ReplyStore {
         val seguridad = root.optJSONObject("seguridad") ?: JSONObject()
         seguridad.put("pausaMinSeg", safeMin)
         seguridad.put("pausaMaxSeg", safeMax)
-        seguridad.put("maxPorHora", maxPorHora.coerceIn(1, 200))
+        seguridad.put("maxPorHora", maxPorHora.coerceIn(0, 500))
         seguridad.put("cooldownChatSeg", cooldownChatSeg.coerceIn(15, 3600))
         seguridad.put("omitirAgradecimientosCortos", omitirAgradecimientosCortos)
         seguridad.put("silencioActivo", silencioActivo)
         seguridad.put("silencioInicioHora", silencioInicioHora.coerceIn(0, 23))
         seguridad.put("silencioFinHora", silencioFinHora.coerceIn(0, 23))
+        seguridad.put("enviarRespaldoSinRegla", enviarRespaldoSinRegla)
+        seguridad.put("ignorarFrasesVendedor", ignorarFrasesVendedor)
         seguridad.put("appsEscuchadas", JSONArray().apply { safeApps.forEach { put(it) } })
         root.put("seguridad", seguridad)
         prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun addIgnoredChat(ctx: Context, senderName: String) {
+        val clean = senderName.trim()
+        if (clean.isEmpty()) return
+        val norm = ReplyEngine.normalize(clean)
+        val root = ensureConfigJsonObj(ctx)
+        val seguridad = root.optJSONObject("seguridad") ?: JSONObject()
+        val arr = seguridad.optJSONArray("chatsIgnorados") ?: JSONArray()
+        val next = JSONArray()
+        var exists = false
+        for (i in 0 until arr.length()) {
+            val item = arr.optString(i, "").trim()
+            if (item.isEmpty()) continue
+            if (ReplyEngine.normalize(item) == norm) exists = true
+            next.put(item)
+        }
+        if (!exists) next.put(clean)
+        seguridad.put("chatsIgnorados", next)
+        root.put("seguridad", seguridad)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun removeIgnoredChat(ctx: Context, senderName: String) {
+        val norm = ReplyEngine.normalize(senderName)
+        val root = ensureConfigJsonObj(ctx)
+        val seguridad = root.optJSONObject("seguridad") ?: JSONObject()
+        val arr = seguridad.optJSONArray("chatsIgnorados") ?: return
+        val next = JSONArray()
+        for (i in 0 until arr.length()) {
+            val item = arr.optString(i, "").trim()
+            if (item.isEmpty() || ReplyEngine.normalize(item) == norm) continue
+            next.put(item)
+        }
+        seguridad.put("chatsIgnorados", next)
+        root.put("seguridad", seguridad)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun isChatIgnored(config: AppConfig, senderName: String): Boolean {
+        val norm = ReplyEngine.normalize(senderName)
+        if (norm.isEmpty()) return false
+        return config.chatsIgnorados.any { ReplyEngine.normalize(it) == norm }
     }
 
     fun exportConfigJson(ctx: Context): String {
@@ -421,6 +478,15 @@ object ReplyStore {
             }
         }
 
+        val ignoredSet = mutableSetOf<String>()
+        val ignArr = seguridad.optJSONArray("chatsIgnorados")
+        if (ignArr != null) {
+            for (i in 0 until ignArr.length()) {
+                val nm = ignArr.optString(i, "").trim()
+                if (nm.isNotEmpty()) ignoredSet.add(nm)
+            }
+        }
+
         val pMin = seguridad.optInt("pausaMinSeg", 5).coerceAtLeast(1)
         val pMax = seguridad.optInt("pausaMaxSeg", 12).coerceAtLeast(pMin)
 
@@ -435,7 +501,7 @@ object ReplyStore {
             ),
             pausaMinSeg = pMin,
             pausaMaxSeg = pMax,
-            maxPorHora = seguridad.optInt("maxPorHora", 30).coerceAtLeast(1),
+            maxPorHora = seguridad.optInt("maxPorHora", 0).coerceAtLeast(0),
             cooldownChatSeg = seguridad.optInt("cooldownChatSeg", 120).coerceAtLeast(15),
             omitirAgradecimientosCortos = seguridad.optBoolean("omitirAgradecimientosCortos", true),
             appsEscuchadas = appsSet,
@@ -444,7 +510,10 @@ object ReplyStore {
             aprendizaje = learned,
             silencioActivo = seguridad.optBoolean("silencioActivo", false),
             silencioInicioHora = seguridad.optInt("silencioInicioHora", 22).coerceIn(0, 23),
-            silencioFinHora = seguridad.optInt("silencioFinHora", 7).coerceIn(0, 23)
+            silencioFinHora = seguridad.optInt("silencioFinHora", 7).coerceIn(0, 23),
+            enviarRespaldoSinRegla = seguridad.optBoolean("enviarRespaldoSinRegla", false),
+            ignorarFrasesVendedor = seguridad.optBoolean("ignorarFrasesVendedor", true),
+            chatsIgnorados = ignoredSet
         )
     }
 
@@ -528,6 +597,23 @@ object ReplyStore {
         return loadLocalTraining(ctx) + imported
     }
 
+    private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
+
+    fun getTodayCount(ctx: Context): Int {
+        val today = todayKey()
+        val storedDate = prefs(ctx).getString(KEY_DAILY_DATE, "")
+        return if (storedDate == today) prefs(ctx).getInt(KEY_DAILY_COUNT, 0) else 0
+    }
+
+    fun incrementTodayCount(ctx: Context) {
+        val today = todayKey()
+        val current = getTodayCount(ctx)
+        prefs(ctx).edit()
+            .putString(KEY_DAILY_DATE, today)
+            .putInt(KEY_DAILY_COUNT, current + 1)
+            .apply()
+    }
+
     fun getRecentHourCount(ctx: Context): Int {
         val now = System.currentTimeMillis()
         val raw = prefs(ctx).getString(KEY_TIMESTAMPS_JSON, "[]") ?: "[]"
@@ -540,6 +626,7 @@ object ReplyStore {
     }
 
     fun recordSentTimestamp(ctx: Context) {
+        incrementTodayCount(ctx)
         val now = System.currentTimeMillis()
         val raw = prefs(ctx).getString(KEY_TIMESTAMPS_JSON, "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
@@ -603,7 +690,9 @@ object ReplyStore {
         incoming: String,
         reply: String,
         ruleName: String,
-        skipped: Boolean
+        skipped: Boolean,
+        sourcePackage: String = "",
+        senderKey: String = ""
     ) {
         val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         val raw = prefs(ctx).getString(KEY_ACTIVITY_JSON, "[]") ?: "[]"
@@ -617,8 +706,10 @@ object ReplyStore {
                 .put("ruleName", ruleName)
                 .put("timeLabel", timeFmt)
                 .put("skipped", skipped)
+                .put("sourcePackage", sourcePackage)
+                .put("senderKey", senderKey.ifEmpty { ReplyEngine.normalize(sender) })
         )
-        val limit = minOf(oldArr.length(), 29)
+        val limit = minOf(oldArr.length(), 49)
         for (i in 0 until limit) {
             nextArr.put(oldArr.get(i))
         }
@@ -631,14 +722,17 @@ object ReplyStore {
         val list = mutableListOf<ActivityLogEntry>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            val sender = o.optString("sender", "Comprador")
             list.add(
                 ActivityLogEntry(
-                    sender = o.optString("sender", "Comprador"),
+                    sender = sender,
                     incoming = o.optString("incoming", ""),
                     reply = o.optString("reply", ""),
                     ruleName = o.optString("ruleName", ""),
                     timeLabel = o.optString("timeLabel", ""),
-                    skipped = o.optBoolean("skipped", false)
+                    skipped = o.optBoolean("skipped", false),
+                    sourcePackage = o.optString("sourcePackage", ""),
+                    senderKey = o.optString("senderKey", ReplyEngine.normalize(sender))
                 )
             )
         }
@@ -689,6 +783,20 @@ object ReplyEngine {
         } else {
             currentHour >= start || currentHour < end
         }
+    }
+
+    private val VENDOR_PHRASES = listOf(
+        "que quieres", "que necesitas", "que buscas", "dime que quieres", "dime que necesitas",
+        "dime que buscas", "en que te ayudo", "en que te puedo ayudar", "en que puedo ayudarte",
+        "si diga", "si dime", "digame", "no vendo", "no vendemos", "ya te aviso", "yo te aviso",
+        "te escribo luego", "te llamo luego", "te aviso luego", "ya te mando", "te confirmo luego",
+        "que se te ofrece", "con que te ayudo", "como te ayudo", "what do you need", "how can i help"
+    )
+
+    fun isLikelyVendorReply(rawText: String): Boolean {
+        val norm = normalize(rawText).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (norm.isEmpty()) return false
+        return VENDOR_PHRASES.any { norm.contains(it) }
     }
 
     fun isShortAck(rawText: String): Boolean {
@@ -804,6 +912,9 @@ object ReplyEngine {
         if (config.omitirAgradecimientosCortos && isShortAck(message)) {
             return ReplyEvaluation("Omitido (agradecimiento corto)", "", true, null)
         }
+        if (config.ignorarFrasesVendedor && isLikelyVendorReply(message)) {
+            return ReplyEvaluation("Omitido (parece vendedor/chat propio)", "", true, null)
+        }
 
         val match = findCatalogMatch(norm, config.catalogo)
         val precioInfo = if (match != null) {
@@ -849,6 +960,15 @@ object ReplyEngine {
                     matchedItem = match?.let { "${it.item} (${it.marca})" }
                 )
             }
+        }
+
+        if (!config.enviarRespaldoSinRegla) {
+            return ReplyEvaluation(
+                ruleName = "Omitido (sin regla coincidente)",
+                reply = "",
+                skipped = true,
+                matchedItem = match?.let { "${it.item} (${it.marca})" }
+            )
         }
 
         return ReplyEvaluation(

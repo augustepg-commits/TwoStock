@@ -12,50 +12,48 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
+    private enum class Section(val title: String, val subtitle: String) {
+        INICIO("Inicio", "Estado, respuestas de hoy y actividad"),
+        REGLAS("Reglas", "Reglas, datos del negocio y apps"),
+        ENTRENAMIENTO("Entrenamiento", "Correcciones aprendidas"),
+        AJUSTES("Ajustes y apps", "Permisos, filtros, respaldo e ignorados")
+    }
+
     private val bgMain = Color.parseColor("#0F1116")
+    private val bgBar = Color.parseColor("#0B0D11")
     private val bgCard = Color.parseColor("#161920")
     private val bgInput = Color.parseColor("#0B0D11")
+    private val bgDrawer = Color.parseColor("#12151C")
     private val borderColor = Color.parseColor("#262B35")
     private val textPrimary = Color.parseColor("#F4F6F9")
     private val textSecondary = Color.parseColor("#9BA5B5")
     private val cyan = Color.parseColor("#33C6F4")
     private val emerald = Color.parseColor("#34D399")
     private val amber = Color.parseColor("#F59E0B")
-
-    private lateinit var statusBadge: TextView
-    private lateinit var serviceSwitch: Switch
-    private lateinit var serviceDesc: TextView
-    private lateinit var statHour: TextView
-    private lateinit var statRules: TextView
-    private lateinit var statCatalog: TextView
-    private lateinit var notifPermStatus: TextView
-    private lateinit var batteryPermStatus: TextView
-    private lateinit var securitySummaryText: TextView
-    private lateinit var testResultText: TextView
-    private lateinit var testTrainBtn: Button
-    private lateinit var rulesContainer: LinearLayout
-    private lateinit var trainingSummaryText: TextView
-    private lateinit var trainingContainer: LinearLayout
-    private lateinit var activityContainer: LinearLayout
-    private var lastTestedMessage: String = ""
+    private val purple = Color.parseColor("#A78BFA")
+    private val dangerRed = Color.parseColor("#F87171")
 
     private val supportedApps = listOf(
         "com.facebook.orca" to "Facebook Messenger",
@@ -69,8 +67,45 @@ class MainActivity : AppCompatActivity() {
         "com.facebook.mlite" -> "Messenger Lite"
         "com.whatsapp" -> "WhatsApp"
         "com.whatsapp.w4b" -> "WhatsApp Biz"
-        else -> pkg.substringAfterLast(".")
+        else -> if (pkg.isBlank()) "App" else pkg.substringAfterLast(".")
     }
+
+    private var currentSection = Section.INICIO
+    private var drawerOpen = false
+    private var lastTestedMessage = ""
+    private var versionLabel = "v1.0.0"
+
+    private lateinit var headerSubtitle: TextView
+    private lateinit var statusBadge: TextView
+    private lateinit var drawerBackdrop: View
+    private lateinit var drawerPanel: LinearLayout
+    private val drawerItemViews = mutableMapOf<Section, LinearLayout>()
+    private val drawerTitleViews = mutableMapOf<Section, TextView>()
+    private val sectionContainers = mutableMapOf<Section, LinearLayout>()
+    private lateinit var mainScroll: ScrollView
+
+    // Inicio views
+    private lateinit var serviceSwitch: Switch
+    private lateinit var serviceDesc: TextView
+    private lateinit var statToday: TextView
+    private lateinit var statRules: TextView
+    private lateinit var statCatalog: TextView
+    private lateinit var testResultText: TextView
+    private lateinit var testTrainBtn: Button
+    private lateinit var activityContainer: LinearLayout
+
+    // Reglas views
+    private lateinit var rulesContainer: LinearLayout
+
+    // Entrenamiento views
+    private lateinit var trainingSummaryText: TextView
+    private lateinit var trainingContainer: LinearLayout
+
+    // Ajustes views
+    private lateinit var notifPermStatus: TextView
+    private lateinit var batteryPermStatus: TextView
+    private lateinit var securitySummaryText: TextView
+    private lateinit var ignoredContainer: LinearLayout
 
     private val updateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -121,7 +156,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(buildUi())
+        versionLabel = try {
+            val pInfo = packageManager.getPackageInfo(packageName, 0)
+            "v${pInfo.versionName ?: "1.0.0"}"
+        } catch (_: Exception) {
+            "v1.0.0"
+        }
+        setContentView(buildRoot())
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    drawerOpen -> closeDrawer()
+                    currentSection != Section.INICIO -> selectSection(Section.INICIO)
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
+        selectSection(Section.INICIO)
         refreshUi()
     }
 
@@ -159,60 +213,289 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildUi(): ScrollView {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+    private fun buildRoot(): FrameLayout {
+        val frame = FrameLayout(this).apply {
             setBackgroundColor(bgMain)
-            setPadding(dp(16), dp(20), dp(16), dp(28))
         }
 
-        // Header
-        val header = LinearLayout(this).apply {
+        // Main column (top bar + divider + scrollable section content)
+        val mainColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        mainColumn.addView(buildTopBar())
+        mainColumn.addView(View(this).apply {
+            setBackgroundColor(borderColor)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+        })
+
+        val pagesHolder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(28))
+        }
+        val inicio = buildInicioSection()
+        val reglas = buildReglasSection()
+        val entrenamiento = buildEntrenamientoSection()
+        val ajustes = buildAjustesSection()
+
+        sectionContainers[Section.INICIO] = inicio
+        sectionContainers[Section.REGLAS] = reglas
+        sectionContainers[Section.ENTRENAMIENTO] = entrenamiento
+        sectionContainers[Section.AJUSTES] = ajustes
+
+        pagesHolder.addView(inicio)
+        pagesHolder.addView(reglas)
+        pagesHolder.addView(entrenamiento)
+        pagesHolder.addView(ajustes)
+
+        mainScroll = ScrollView(this).apply {
+            setBackgroundColor(bgMain)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            addView(pagesHolder)
+        }
+        mainColumn.addView(mainScroll)
+        frame.addView(mainColumn)
+
+        // Slide-over drawer backdrop
+        drawerBackdrop = View(this).apply {
+            setBackgroundColor(Color.parseColor("#A6000000"))
+            visibility = View.GONE
+            alpha = 0f
+            setOnClickListener { closeDrawer() }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        frame.addView(drawerBackdrop)
+
+        // Slide-over hamburger drawer panel
+        drawerPanel = buildDrawerPanel()
+        frame.addView(drawerPanel)
+
+        return frame
+    }
+
+    private fun buildTopBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(16))
+            setBackgroundColor(bgBar)
+            setPadding(dp(12), dp(12), dp(14), dp(12))
+        }
+
+        val menuBtn = TextView(this).apply {
+            text = "☰"
+            setTextColor(textPrimary)
+            textSize = 21f
+            gravity = Gravity.CENTER
+            contentDescription = "Menú"
+            background = cardDrawable(Color.parseColor("#161920"), borderColor, 10)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                marginEnd = dp(10)
+            }
+            setOnClickListener {
+                if (drawerOpen) closeDrawer() else openDrawer()
+            }
         }
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.ic_twostock_mark)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = cardDrawable(Color.parseColor("#121315"), borderColor, 12)
+            background = cardDrawable(Color.parseColor("#121315"), borderColor, 10)
             clipToOutline = true
             contentDescription = "TwoStock"
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginEnd = dp(10)
+            }
         }
         val titleBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(12)
-            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleBox.addView(TextView(this).apply {
             text = "TwoStock"
             setTextColor(textPrimary)
-            textSize = 19f
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         })
-        val versionLabel = try {
-            val pInfo = packageManager.getPackageInfo(packageName, 0)
-            "v${pInfo.versionName ?: "1.0.0"}"
-        } catch (_: Exception) {
-            "v1.0.0"
-        }
-        titleBox.addView(TextView(this).apply {
-            text = "$versionLabel · Auto-respuestas en segundo plano"
+        headerSubtitle = TextView(this).apply {
+            text = "$versionLabel · Inicio"
             setTextColor(textSecondary)
-            textSize = 12f
-        })
+            textSize = 11.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        titleBox.addView(headerSubtitle)
+
         statusBadge = TextView(this).apply {
             text = "Activo"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }
-        header.addView(logo)
-        header.addView(titleBox)
-        header.addView(statusBadge)
-        root.addView(header)
+
+        bar.addView(menuBtn)
+        bar.addView(logo)
+        bar.addView(titleBox)
+        bar.addView(statusBadge)
+        return bar
+    }
+
+    private fun buildDrawerPanel(): LinearLayout {
+        val widthPx = dp(286)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgDrawer)
+            setPadding(dp(16), dp(22), dp(16), dp(20))
+            visibility = View.GONE
+            translationX = -widthPx.toFloat()
+            elevation = dp(12).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                widthPx,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.START
+            )
+            isClickable = true
+            isFocusable = true
+        }
+
+        // Drawer header
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), dp(18))
+        }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_twostock_mark)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = cardDrawable(Color.parseColor("#121315"), borderColor, 12)
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) }
+        }
+        val headText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        headText.addView(TextView(this).apply {
+            text = "TwoStock"
+            setTextColor(textPrimary)
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        headText.addView(TextView(this).apply {
+            text = "$versionLabel · Auto-Respuestas"
+            setTextColor(textSecondary)
+            textSize = 11.5f
+        })
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            setTextColor(textSecondary)
+            textSize = 17f
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            setOnClickListener { closeDrawer() }
+        }
+        head.addView(logo)
+        head.addView(headText)
+        head.addView(closeBtn)
+        panel.addView(head)
+
+        panel.addView(View(this).apply {
+            setBackgroundColor(borderColor)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                bottomMargin = dp(14)
+            }
+        })
+
+        for (sec in Section.values()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+                setOnClickListener {
+                    selectSection(sec)
+                    closeDrawer()
+                }
+            }
+            val title = TextView(this).apply {
+                text = sec.title
+                textSize = 14.5f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val sub = TextView(this).apply {
+                text = sec.subtitle
+                setTextColor(textSecondary)
+                textSize = 11f
+                setPadding(0, dp(2), 0, 0)
+            }
+            row.addView(title)
+            row.addView(sub)
+            drawerItemViews[sec] = row
+            drawerTitleViews[sec] = title
+            panel.addView(row)
+        }
+
+        panel.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        })
+        panel.addView(TextView(this).apply {
+            text = "Toca cualquier chat en Actividad reciente para abrirlo directo en Messenger o WhatsApp."
+            setTextColor(Color.parseColor("#6E788A"))
+            textSize = 11f
+            setPadding(dp(4), dp(8), dp(4), 0)
+        })
+        return panel
+    }
+
+    private fun openDrawer() {
+        drawerOpen = true
+        drawerBackdrop.visibility = View.VISIBLE
+        drawerPanel.visibility = View.VISIBLE
+        drawerBackdrop.animate().alpha(1f).setDuration(180).start()
+        drawerPanel.animate().translationX(0f).setDuration(210).start()
+    }
+
+    private fun closeDrawer() {
+        drawerOpen = false
+        val widthPx = dp(286).toFloat()
+        drawerBackdrop.animate().alpha(0f).setDuration(160).withEndAction {
+            if (!drawerOpen) drawerBackdrop.visibility = View.GONE
+        }.start()
+        drawerPanel.animate().translationX(-widthPx).setDuration(180).withEndAction {
+            if (!drawerOpen) drawerPanel.visibility = View.GONE
+        }.start()
+    }
+
+    private fun selectSection(sec: Section) {
+        currentSection = sec
+        headerSubtitle.text = "$versionLabel · ${sec.title}"
+        for ((s, container) in sectionContainers) {
+            container.visibility = if (s == sec) View.VISIBLE else View.GONE
+        }
+        for ((s, row) in drawerItemViews) {
+            val selected = s == sec
+            row.background = if (selected) {
+                cardDrawable(Color.parseColor("#132A35"), cyan, 12)
+            } else {
+                cardDrawable(Color.TRANSPARENT, Color.TRANSPARENT, 12)
+            }
+            drawerTitleViews[s]?.setTextColor(if (selected) cyan else textPrimary)
+        }
+        mainScroll.post { mainScroll.scrollTo(0, 0) }
+        refreshUi()
+    }
+
+    private fun buildInicioSection(): LinearLayout {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         // Main ON/OFF card
         val toggleCard = LinearLayout(this).apply {
@@ -233,7 +516,7 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         serviceDesc = TextView(this).apply {
-            text = "Responde notificaciones de Messenger sin abrir la app."
+            text = "Responde notificaciones en segundo plano."
             setTextColor(textSecondary)
             textSize = 12f
         }
@@ -250,165 +533,26 @@ class MainActivity : AppCompatActivity() {
         }
         toggleCard.addView(toggleText)
         toggleCard.addView(serviceSwitch)
-        root.addView(toggleCard)
+        col.addView(toggleCard)
 
-        // Stats row
+        // Daily KPI stats row
         val statsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = sectionParams()
         }
-        val hourBox = makeStatBox("Última hora")
-        statHour = hourBox.second
-        val rulesBox = makeStatBox("Reglas activas")
+        val todayBox = makeStatBox("Respondidas hoy")
+        statToday = todayBox.second
+        val rulesBox = makeStatBox("Reglas")
         statRules = rulesBox.second
+        rulesBox.first.setOnClickListener { selectSection(Section.REGLAS) }
         val catBox = makeStatBox("Catálogo")
         statCatalog = catBox.second
-        statsRow.addView(hourBox.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        statsRow.addView(todayBox.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         statsRow.addView(rulesBox.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         statsRow.addView(catBox.first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(statsRow)
+        col.addView(statsRow)
 
-        // Permissions card
-        val permCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardDrawable()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            layoutParams = sectionParams()
-        }
-        permCard.addView(sectionTitle("Permisos de Android"))
-        notifPermStatus = addPermRow(
-            permCard,
-            "Acceso a notificaciones",
-            "Configurar"
-        ) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        batteryPermStatus = addPermRow(
-            permCard,
-            "Sin ahorro de batería",
-            "Permitir"
-        ) {
-            try {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            } catch (_: Exception) {
-                startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                )
-            }
-        }
-        permCard.addView(TextView(this).apply {
-            text = "No solicita Accesibilidad ni control de pantalla."
-            setTextColor(textSecondary)
-            textSize = 11f
-            setPadding(0, dp(8), 0, 0)
-        })
-        securitySummaryText = TextView(this).apply {
-            setTextColor(textSecondary)
-            textSize = 11.5f
-            setPadding(0, dp(8), 0, dp(8))
-        }
-        permCard.addView(securitySummaryText)
-        permCard.addView(secondaryButton("Horario de silencio, anti-spam y apps") {
-            showSecurityDialog()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        })
-        root.addView(permCard)
-
-        // Import / Export JSON card
-        val importCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardDrawable()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            layoutParams = sectionParams()
-        }
-        importCard.addView(sectionTitle("Reglas y catálogo de TwoStock"))
-        importCard.addView(TextView(this).apply {
-            text = "Importa o respalda tus reglas, catálogo, ajustes y entrenamiento en formato JSON compatible con la web."
-            setTextColor(textSecondary)
-            textSize = 12f
-            setPadding(0, 0, 0, dp(10))
-        })
-        importCard.addView(primaryButton("Importar twostock_reglas_android.json") {
-            importJsonLauncher.launch(arrayOf("application/json", "*/*"))
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        })
-        importCard.addView(secondaryButton("Exportar respaldo JSON") {
-            exportJsonLauncher.launch("twostock_backup_android.json")
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        })
-        root.addView(importCard)
-
-        // Rules management card
-        val rulesCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardDrawable()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            layoutParams = sectionParams()
-        }
-        val rulesHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(8))
-        }
-        rulesHeader.addView(TextView(this).apply {
-            text = "Reglas de respuesta"
-            setTextColor(textPrimary)
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        rulesHeader.addView(TextView(this).apply {
-            text = "Datos negocio"
-            setTextColor(cyan)
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(2), 0, dp(2))
-            setOnClickListener {
-                showBusinessDialog()
-            }
-        })
-        rulesCard.addView(rulesHeader)
-        val rulesBtns = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        }
-        rulesBtns.addView(primaryButton("+ Nueva regla") {
-            showRuleDialog(null)
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
-            }
-        })
-        rulesBtns.addView(secondaryButton("Reglas por app") {
-            showRulesByAppPicker()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(6)
-            }
-        })
-        rulesCard.addView(rulesBtns)
-        rulesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        rulesCard.addView(rulesContainer)
-        root.addView(rulesCard)
-
-        // Rule tester card
+        // Quick tester card
         val testCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardDrawable()
@@ -439,7 +583,7 @@ class MainActivity : AppCompatActivity() {
             if (msg.isEmpty()) {
                 testResultText.text = "Escribe una pregunta para simular."
                 testResultText.setTextColor(amber)
-                testTrainBtn.visibility = android.view.View.GONE
+                testTrainBtn.visibility = View.GONE
                 return@secondaryButton
             }
             lastTestedMessage = msg
@@ -451,22 +595,130 @@ class MainActivity : AppCompatActivity() {
                 "Regla: ${res.ruleName}\n${res.reply}"
             }
             testResultText.setTextColor(if (res.skipped) amber else emerald)
-            testTrainBtn.visibility = android.view.View.VISIBLE
+            testTrainBtn.visibility = View.VISIBLE
         })
         testCard.addView(testResultText)
         testTrainBtn = secondaryButton("Entrenar / corregir esta respuesta") {
             showCorrectionDialog(lastTestedMessage)
         }.apply {
-            visibility = android.view.View.GONE
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
         testCard.addView(testTrainBtn)
-        root.addView(testCard)
+        col.addView(testCard)
 
-        // Training card (always visible)
+        // Activity log card
+        val logCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = sectionParams()
+        }
+        val logHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(4))
+        }
+        logHeader.addView(TextView(this).apply {
+            text = "Actividad reciente"
+            setTextColor(textPrimary)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        logHeader.addView(TextView(this).apply {
+            text = "Limpiar"
+            setTextColor(cyan)
+            textSize = 12f
+            setOnClickListener {
+                ReplyStore.clearActivity(this@MainActivity)
+                refreshUi()
+            }
+        })
+        logCard.addView(logHeader)
+        logCard.addView(TextView(this).apply {
+            text = "Toca una tarjeta para abrir ese chat en Messenger o WhatsApp."
+            setTextColor(textSecondary)
+            textSize = 11f
+            setPadding(0, 0, 0, dp(8))
+        })
+        activityContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        logCard.addView(activityContainer)
+        col.addView(logCard)
+
+        return col
+    }
+
+    private fun buildReglasSection(): LinearLayout {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val rulesCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = sectionParams()
+        }
+        val rulesHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        rulesHeader.addView(TextView(this).apply {
+            text = "Reglas de respuesta"
+            setTextColor(textPrimary)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        rulesHeader.addView(TextView(this).apply {
+            text = "Datos negocio"
+            setTextColor(cyan)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(2), 0, dp(2))
+            setOnClickListener { showBusinessDialog() }
+        })
+        rulesCard.addView(rulesHeader)
+
+        val rulesBtns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        rulesBtns.addView(primaryButton("+ Nueva regla") {
+            showRuleDialog(null)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        })
+        rulesBtns.addView(secondaryButton("Reglas por app") {
+            showRulesByAppPicker()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
+        })
+        rulesCard.addView(rulesBtns)
+
+        rulesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        rulesCard.addView(rulesContainer)
+        col.addView(rulesCard)
+        return col
+    }
+
+    private fun buildEntrenamientoSection(): LinearLayout {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
         val trainCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardDrawable()
@@ -486,49 +738,144 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(12) }
         })
         trainingContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         trainCard.addView(trainingContainer)
-        root.addView(trainCard)
+        col.addView(trainCard)
+        return col
+    }
 
-        // Activity log card
-        val logCard = LinearLayout(this).apply {
+    private fun buildAjustesSection(): LinearLayout {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        // Permissions card
+        val permCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardDrawable()
             setPadding(dp(16), dp(14), dp(16), dp(14))
             layoutParams = sectionParams()
         }
-        val logHeader = LinearLayout(this).apply {
+        permCard.addView(sectionTitle("Permisos de Android"))
+        notifPermStatus = addPermRow(permCard, "Acceso a notificaciones", "Configurar") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        batteryPermStatus = addPermRow(permCard, "Sin ahorro de batería", "Permitir") {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                )
+            }
+        }
+        permCard.addView(TextView(this).apply {
+            text = "No solicita Accesibilidad ni control de pantalla."
+            setTextColor(textSecondary)
+            textSize = 11f
+            setPadding(0, dp(8), 0, 0)
+        })
+        col.addView(permCard)
+
+        // Filters & security card
+        val secCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = sectionParams()
+        }
+        secCard.addView(sectionTitle("Filtros, silencio y apps"))
+        securitySummaryText = TextView(this).apply {
+            setTextColor(textSecondary)
+            textSize = 12f
+            setPadding(0, 0, 0, dp(10))
+        }
+        secCard.addView(securitySummaryText)
+        secCard.addView(primaryButton("Configurar filtros y apps") {
+            showSecurityDialog()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        })
+        col.addView(secCard)
+
+        // Ignored chats card
+        val ignCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = sectionParams()
+        }
+        val ignHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
         }
-        logHeader.addView(TextView(this).apply {
-            text = "Actividad reciente"
+        ignHeader.addView(TextView(this).apply {
+            text = "Chats ignorados"
             setTextColor(textPrimary)
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        logHeader.addView(TextView(this).apply {
-            text = "Limpiar"
+        ignHeader.addView(TextView(this).apply {
+            text = "+ Añadir"
             setTextColor(cyan)
             textSize = 12f
-            setOnClickListener {
-                ReplyStore.clearActivity(this@MainActivity)
-                refreshUi()
-            }
+            typeface = Typeface.DEFAULT_BOLD
+            setOnClickListener { showAddIgnoredChatDialog() }
         })
-        logCard.addView(logHeader)
-        activityContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        logCard.addView(activityContainer)
-        root.addView(logCard)
+        ignCard.addView(ignHeader)
+        ignCard.addView(TextView(this).apply {
+            text = "Vendedores, amigos o familiares a los que TwoStock nunca responderá."
+            setTextColor(textSecondary)
+            textSize = 11.5f
+            setPadding(0, 0, 0, dp(8))
+        })
+        ignoredContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ignCard.addView(ignoredContainer)
+        col.addView(ignCard)
 
-        return ScrollView(this).apply {
-            setBackgroundColor(bgMain)
-            addView(root)
+        // Import / Export JSON card
+        val importCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = sectionParams()
         }
+        importCard.addView(sectionTitle("Respaldo y catálogo JSON"))
+        importCard.addView(TextView(this).apply {
+            text = "Importa o respalda tus reglas, catálogo, ajustes, chats ignorados y entrenamiento."
+            setTextColor(textSecondary)
+            textSize = 12f
+            setPadding(0, 0, 0, dp(10))
+        })
+        importCard.addView(primaryButton("Importar twostock_reglas_android.json") {
+            importJsonLauncher.launch(arrayOf("application/json", "*/*"))
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+        importCard.addView(secondaryButton("Exportar respaldo JSON") {
+            exportJsonLauncher.launch("twostock_backup_android.json")
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        })
+        col.addView(importCard)
+
+        return col
     }
 
     private fun sectionParams(): LinearLayout.LayoutParams {
@@ -564,7 +911,7 @@ class MainActivity : AppCompatActivity() {
         val value = TextView(this).apply {
             text = "0"
             setTextColor(textPrimary)
-            textSize = 18f
+            textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
         }
         box.addView(value)
@@ -591,9 +938,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(textPrimary)
             textSize = 13f
         })
-        val status = TextView(this).apply {
-            textSize = 11f
-        }
+        val status = TextView(this).apply { textSize = 11f }
         info.addView(status)
         val btn = secondaryButton(actionText, onClick).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
@@ -629,6 +974,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dialogField(hintText: String, initialValue: String, lines: Int = 1): EditText {
+        return EditText(this).apply {
+            setText(initialValue)
+            hint = hintText
+            setTextColor(textPrimary)
+            setHintTextColor(Color.parseColor("#697386"))
+            minLines = lines
+            background = cardDrawable(bgInput, borderColor, 8)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+    }
+
+    private fun dialogLabel(textLabel: String): TextView {
+        return TextView(this).apply {
+            text = textLabel
+            setTextColor(textSecondary)
+            textSize = 12f
+            setPadding(0, 0, 0, dp(4))
+        }
+    }
+
     private fun isNotificationListenerEnabled(): Boolean {
         val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?: return false
@@ -638,6 +1008,32 @@ class MainActivity : AppCompatActivity() {
     private fun isIgnoringBattery(): Boolean {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun openChatForEntry(entry: ActivityLogEntry) {
+        val pkg = entry.sourcePackage.ifBlank { "com.facebook.orca" }
+        val key = entry.senderKey.ifBlank { ReplyEngine.normalize(entry.sender) }
+        val cached = MessengerReplyListenerService.getChatIntent(pkg, key)
+        if (cached != null) {
+            try {
+                cached.send()
+                return
+            } catch (_: Exception) {
+            }
+        }
+        val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+            ?: packageManager.getLaunchIntentForPackage("com.facebook.orca")
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
+            Toast.makeText(
+                this,
+                "Abriendo ${appShortName(pkg)} (ese chat ya no está en memoria).",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(this, "No se encontró ${appShortName(pkg)} en este teléfono.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun refreshUi() {
@@ -659,42 +1055,81 @@ class MainActivity : AppCompatActivity() {
         )
 
         serviceDesc.text = when {
-            !notifOk -> "Falta activar el permiso de notificaciones."
-            active -> "Responde notificaciones de Messenger en segundo plano."
+            !notifOk -> "Falta activar el permiso de notificaciones en Ajustes."
+            active -> "Responde notificaciones en segundo plano."
             else -> "En pausa: no responderá mensajes entrantes."
         }
 
-        statHour.text = "${ReplyStore.getRecentHourCount(this)}/${cfg.maxPorHora}"
+        // Daily counter (resets automatically every calendar day)
+        statToday.text = "${ReplyStore.getTodayCount(this)}"
         statRules.text = "${cfg.reglas.count { it.activa }}"
         statCatalog.text = "${cfg.catalogo.size}"
 
+        // Ajustes summary
         notifPermStatus.text = if (notifOk) "Permitido" else "Pendiente de activar"
         notifPermStatus.setTextColor(if (notifOk) emerald else amber)
         batteryPermStatus.text = if (batOk) "Sin restricción" else "Recomendado desactivar ahorro"
         batteryPermStatus.setTextColor(if (batOk) emerald else amber)
 
-        val appLabels = cfg.appsEscuchadas.map { pkg ->
-            when (pkg) {
-                "com.facebook.orca" -> "Messenger"
-                "com.facebook.mlite" -> "Messenger Lite"
-                "com.whatsapp" -> "WhatsApp"
-                "com.whatsapp.w4b" -> "WhatsApp Biz"
-                else -> pkg.substringAfterLast(".")
-            }
-        }.joinToString(", ")
+        val appLabels = cfg.appsEscuchadas.joinToString(", ") { appShortName(it) }
         val quietLabel = if (cfg.silencioActivo) {
             "%02d:00–%02d:00".format(cfg.silencioInicioHora, cfg.silencioFinHora)
         } else {
             "desactivado"
         }
+        val hourCapLabel = if (cfg.maxPorHora <= 0) "sin límite" else "${cfg.maxPorHora}/h"
+        val fallbackLabel = if (cfg.enviarRespaldoSinRegla) "sí" else "solo con regla"
         securitySummaryText.text =
-            "Pausa ${cfg.pausaMinSeg}–${cfg.pausaMaxSeg}s · Máx ${cfg.maxPorHora}/h · Silencio: $quietLabel\nApps: $appLabels"
+            "Pausa ${cfg.pausaMinSeg}–${cfg.pausaMaxSeg}s · Límite: $hourCapLabel · Silencio: $quietLabel\n" +
+                "Respaldo: $fallbackLabel · Filtro vendedor: ${if (cfg.ignorarFrasesVendedor) "activo" else "apagado"}\n" +
+                "Apps: $appLabels"
 
-        // Rules card refresh
+        // Ignored chats list
+        ignoredContainer.removeAllViews()
+        if (cfg.chatsIgnorados.isEmpty()) {
+            ignoredContainer.addView(TextView(this).apply {
+                text = "Aún no hay chats ignorados. Puedes añadirlos aquí o desde Actividad reciente."
+                setTextColor(textSecondary)
+                textSize = 11.5f
+            })
+        } else {
+            for (name in cfg.chatsIgnorados.sorted()) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = cardDrawable(bgInput, borderColor, 10)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(6) }
+                }
+                row.addView(TextView(this).apply {
+                    text = name
+                    setTextColor(textPrimary)
+                    textSize = 12.5f
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(TextView(this).apply {
+                    text = "Quitar"
+                    setTextColor(dangerRed)
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(10), dp(2), dp(2), dp(2))
+                    setOnClickListener {
+                        ReplyStore.removeIgnoredChat(this@MainActivity, name)
+                        refreshUi()
+                    }
+                })
+                ignoredContainer.addView(row)
+            }
+        }
+
+        // Rules list
         rulesContainer.removeAllViews()
         if (cfg.reglas.isEmpty()) {
             rulesContainer.addView(TextView(this).apply {
-                text = "Aún no tienes reglas. Pulsa \"+ Nueva regla\" o importa el archivo JSON desde TwoStock."
+                text = "Aún no tienes reglas. Pulsa \"+ Nueva regla\" o importa un archivo JSON."
                 setTextColor(textSecondary)
                 textSize = 12f
             })
@@ -754,7 +1189,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 rCard.addView(TextView(this).apply {
                     text = "Apps: $ruleAppsLabel"
-                    setTextColor(Color.parseColor("#A78BFA"))
+                    setTextColor(purple)
                     textSize = 10.5f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -775,13 +1210,11 @@ class MainActivity : AppCompatActivity() {
                 })
                 bottomRow.addView(TextView(this).apply {
                     text = "Apps"
-                    setTextColor(Color.parseColor("#A78BFA"))
+                    setTextColor(purple)
                     textSize = 11.5f
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(10), dp(2), 0, dp(2))
-                    setOnClickListener {
-                        showRuleAppsDialog(rule)
-                    }
+                    setOnClickListener { showRuleAppsDialog(rule) }
                 })
                 bottomRow.addView(TextView(this).apply {
                     text = "Editar"
@@ -789,16 +1222,14 @@ class MainActivity : AppCompatActivity() {
                     textSize = 11.5f
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(10), dp(2), 0, dp(2))
-                    setOnClickListener {
-                        showRuleDialog(rule)
-                    }
+                    setOnClickListener { showRuleDialog(rule) }
                 })
                 rCard.addView(bottomRow)
                 rulesContainer.addView(rCard)
             }
         }
 
-        // Training card refresh
+        // Training list
         val localLearned = ReplyStore.loadLocalTraining(this)
         val totalLearned = cfg.aprendizaje.size
         val importedCount = (totalLearned - localLearned.size).coerceAtLeast(0)
@@ -806,17 +1237,17 @@ class MainActivity : AppCompatActivity() {
         trainingSummaryText.text = if (totalLearned == 0 && posCount == 0) {
             "Enséñale a TwoStock cómo responder preguntas frecuentes o qué mensajes ignorar."
         } else {
-            "$totalLearned ejemplos activos (${localLearned.size} creados aquí · $importedCount importados) · $posCount positivas"
+            "$totalLearned ejemplos activos (${localLearned.size} locales · $importedCount importados) · $posCount positivas"
         }
         trainingContainer.removeAllViews()
         if (localLearned.isEmpty()) {
             trainingContainer.addView(TextView(this).apply {
-                text = "Aún no agregaste correcciones desde el celular. También puedes calificar mensajes reales con 👍 / 👎 en Actividad reciente."
+                text = "Aún no agregaste correcciones desde el celular. También puedes calificar mensajes reales en Inicio."
                 setTextColor(textSecondary)
                 textSize = 11.5f
             })
         } else {
-            for ((idx, item) in localLearned.take(8).withIndex()) {
+            for ((idx, item) in localLearned.take(30).withIndex()) {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     background = cardDrawable(bgInput, borderColor, 10)
@@ -841,7 +1272,7 @@ class MainActivity : AppCompatActivity() {
                 })
                 topRow.addView(TextView(this).apply {
                     text = "Eliminar"
-                    setTextColor(Color.parseColor("#F87171"))
+                    setTextColor(dangerRed)
                     textSize = 11f
                     setPadding(dp(8), dp(2), 0, dp(2))
                     setOnClickListener {
@@ -862,17 +1293,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Activity log
         activityContainer.removeAllViews()
         val entries = ReplyStore.loadActivity(this)
         if (entries.isEmpty()) {
             activityContainer.addView(TextView(this).apply {
-                text = "Aún no hay mensajes registrados. Cuando llegue una notificación de Messenger aparecerá aquí."
+                text = "Aún no hay mensajes registrados. Cuando llegue una notificación aparecerá aquí."
                 setTextColor(textSecondary)
                 textSize = 12f
                 setPadding(0, dp(4), 0, dp(4))
             })
         } else {
-            for (e in entries.take(12)) {
+            for (e in entries.take(20)) {
                 val item = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     background = cardDrawable(bgInput, borderColor, 10)
@@ -881,17 +1313,31 @@ class MainActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(6) }
+                    setOnClickListener { openChatForEntry(e) }
                 }
-                val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val topRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
                 topRow.addView(TextView(this).apply {
                     text = e.sender
                     setTextColor(textPrimary)
                     textSize = 12.5f
                     typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
+                if (e.sourcePackage.isNotBlank()) {
+                    topRow.addView(TextView(this).apply {
+                        text = appShortName(e.sourcePackage)
+                        setTextColor(cyan)
+                        textSize = 10f
+                        setPadding(0, 0, dp(8), 0)
+                    })
+                }
                 topRow.addView(TextView(this).apply {
-                    text = e.timeLabel
+                    text = "${e.timeLabel}  ›"
                     setTextColor(textSecondary)
                     textSize = 10.5f
                 })
@@ -909,17 +1355,19 @@ class MainActivity : AppCompatActivity() {
                     textSize = 11f
                     setPadding(0, dp(2), 0, 0)
                 })
+
+                val alreadyIgnored = ReplyStore.isChatIgnored(cfg, e.sender)
+                val actionsRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(6), 0, 0)
+                }
                 if (e.incoming.isNotBlank()) {
-                    val actionsRow = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        setPadding(0, dp(6), 0, 0)
-                    }
                     actionsRow.addView(TextView(this).apply {
                         text = "👍 Buena"
                         setTextColor(emerald)
-                        textSize = 11.5f
+                        textSize = 11f
                         typeface = Typeface.DEFAULT_BOLD
-                        setPadding(0, dp(2), dp(14), dp(2))
+                        setPadding(0, dp(2), dp(12), dp(2))
                         setOnClickListener {
                             ReplyStore.savePositiveFeedback(
                                 this@MainActivity,
@@ -927,29 +1375,67 @@ class MainActivity : AppCompatActivity() {
                                 e.reply,
                                 e.ruleName
                             )
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Guardada como respuesta positiva",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            Toast.makeText(this@MainActivity, "Guardada como positiva.", Toast.LENGTH_SHORT).show()
                             refreshUi()
                         }
                     })
                     actionsRow.addView(TextView(this).apply {
-                        text = "👎 Corregir / Entrenar"
+                        text = "👎 Entrenar"
                         setTextColor(amber)
-                        textSize = 11.5f
+                        textSize = 11f
                         typeface = Typeface.DEFAULT_BOLD
-                        setPadding(0, dp(2), dp(8), dp(2))
-                        setOnClickListener {
-                            showCorrectionDialog(e.incoming)
-                        }
+                        setPadding(0, dp(2), dp(12), dp(2))
+                        setOnClickListener { showCorrectionDialog(e.incoming) }
                     })
-                    item.addView(actionsRow)
                 }
+                actionsRow.addView(TextView(this).apply {
+                    text = if (alreadyIgnored) "Ignorado" else "Ignorar chat"
+                    setTextColor(if (alreadyIgnored) textSecondary else dangerRed)
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, dp(2), dp(4), dp(2))
+                    setOnClickListener {
+                        if (alreadyIgnored) {
+                            ReplyStore.removeIgnoredChat(this@MainActivity, e.sender)
+                            Toast.makeText(this@MainActivity, "Chat reactivado.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            ReplyStore.addIgnoredChat(this@MainActivity, e.sender)
+                            Toast.makeText(
+                                this@MainActivity,
+                                "No se volverá a responder a ${e.sender}.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        refreshUi()
+                    }
+                })
+                item.addView(actionsRow)
                 activityContainer.addView(item)
             }
         }
+    }
+
+    private fun showAddIgnoredChatDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(6))
+        }
+        val nameInput = dialogField("Nombre exacto como aparece en Messenger", "")
+        box.addView(dialogLabel("Nombre del chat o contacto a ignorar:"))
+        box.addView(nameInput)
+        AlertDialog.Builder(this)
+            .setTitle("Ignorar chat")
+            .setView(box)
+            .setPositiveButton("Añadir") { _, _ ->
+                val nm = nameInput.text.toString().trim()
+                if (nm.isNotEmpty()) {
+                    ReplyStore.addIgnoredChat(this, nm)
+                    Toast.makeText(this, "Añadido a chats ignorados.", Toast.LENGTH_SHORT).show()
+                    refreshUi()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun showCorrectionDialog(initialQuestion: String) {
@@ -957,55 +1443,28 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(10), dp(18), dp(4))
         }
-        val questionInput = EditText(this).apply {
-            setText(initialQuestion)
-            hint = "Ej. ¿Hacen entregas en Valencia?"
-            setTextColor(textPrimary)
-            setHintTextColor(Color.parseColor("#697386"))
-            background = cardDrawable(bgInput, borderColor, 8)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        box.addView(TextView(this).apply {
-            text = "Pregunta del cliente:"
-            setTextColor(textSecondary)
-            textSize = 12f
-            setPadding(0, 0, 0, dp(4))
-        })
+        val questionInput = dialogField("Ej. ¿Hacen entregas en Valencia?", initialQuestion)
+        val idealInput = dialogField("Escribe la respuesta ideal...", "", 2)
+        box.addView(dialogLabel("Pregunta del cliente:"))
         box.addView(questionInput)
-        box.addView(TextView(this).apply {
-            text = "Respuesta que TwoStock debe enviar:"
-            setTextColor(textSecondary)
-            textSize = 12f
-            setPadding(0, 0, 0, dp(4))
-        })
-        val idealInput = EditText(this).apply {
-            hint = "Escribe la respuesta ideal..."
-            setTextColor(textPrimary)
-            setHintTextColor(Color.parseColor("#697386"))
-            minLines = 2
-            background = cardDrawable(bgInput, borderColor, 8)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
+        box.addView(dialogLabel("Respuesta que TwoStock debe enviar:"))
         box.addView(idealInput)
 
+        val scroll = ScrollView(this).apply { addView(box) }
         AlertDialog.Builder(this)
             .setTitle("Entrenar respuesta")
-            .setView(box)
+            .setView(scroll)
             .setPositiveButton("Guardar corrección") { _, _ ->
                 val q = questionInput.text.toString().trim()
                 val ideal = idealInput.text.toString().trim()
-                if (q.isEmpty()) {
-                    Toast.makeText(this, "Escribe la pregunta del cliente.", Toast.LENGTH_SHORT).show()
-                } else if (ideal.isEmpty()) {
-                    Toast.makeText(this, "Escribe la respuesta ideal o elige No responder.", Toast.LENGTH_SHORT).show()
-                } else {
-                    ReplyStore.saveLocalFeedback(this, q, ideal, false)
-                    Toast.makeText(this, "Aprendido: se usará esta respuesta.", Toast.LENGTH_SHORT).show()
-                    refreshUi()
+                when {
+                    q.isEmpty() -> Toast.makeText(this, "Escribe la pregunta del cliente.", Toast.LENGTH_SHORT).show()
+                    ideal.isEmpty() -> Toast.makeText(this, "Escribe la respuesta ideal o elige No responder.", Toast.LENGTH_SHORT).show()
+                    else -> {
+                        ReplyStore.saveLocalFeedback(this, q, ideal, false)
+                        Toast.makeText(this, "Aprendido: se usará esta respuesta.", Toast.LENGTH_SHORT).show()
+                        refreshUi()
+                    }
                 }
             }
             .setNeutralButton("No responder nunca") { _, _ ->
@@ -1020,31 +1479,6 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar", null)
             .show()
-    }
-
-    private fun dialogField(hintText: String, initialValue: String, lines: Int = 1): EditText {
-        return EditText(this).apply {
-            setText(initialValue)
-            hint = hintText
-            setTextColor(textPrimary)
-            setHintTextColor(Color.parseColor("#697386"))
-            minLines = lines
-            background = cardDrawable(bgInput, borderColor, 8)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        }
-    }
-
-    private fun dialogLabel(textLabel: String): TextView {
-        return TextView(this).apply {
-            text = textLabel
-            setTextColor(textSecondary)
-            textSize = 12f
-            setPadding(0, 0, 0, dp(4))
-        }
     }
 
     private fun showRuleDialog(existing: ReplyRule?) {
@@ -1080,7 +1514,7 @@ class MainActivity : AppCompatActivity() {
         box.addView(nameInput)
         box.addView(dialogLabel("Palabras clave (separadas por coma):"))
         box.addView(keysInput)
-        box.addView(dialogLabel("Respuesta (puedes usar {precio_info}, {ubicacion}, {contacto}, {horario}, {envios}):"))
+        box.addView(dialogLabel("Respuesta ({precio_info}, {ubicacion}, {contacto}, {horario}, {envios}):"))
         box.addView(replyInput)
         box.addView(dialogLabel("Apps donde aplica (vacío = todas las apps):"))
         for ((_, cb) in ruleAppChecks) {
@@ -1236,7 +1670,7 @@ class MainActivity : AppCompatActivity() {
         box.addView(horInput)
         box.addView(dialogLabel("Envíos ({envios}):"))
         box.addView(envInput)
-        box.addView(dialogLabel("Mensaje si ninguna regla coincide:"))
+        box.addView(dialogLabel("Mensaje de respaldo (si lo activas en Ajustes):"))
         box.addView(respInput)
 
         val scroll = ScrollView(this).apply { addView(box) }
@@ -1266,16 +1700,28 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(10), dp(18), dp(6))
         }
         val minInput = dialogField("Ej. 5", cfg.pausaMinSeg.toString()).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            inputType = InputType.TYPE_CLASS_NUMBER
         }
         val maxInput = dialogField("Ej. 12", cfg.pausaMaxSeg.toString()).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            inputType = InputType.TYPE_CLASS_NUMBER
         }
-        val hourLimitInput = dialogField("Ej. 30", cfg.maxPorHora.toString()).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        val hourLimitInput = dialogField("0 = sin límite", cfg.maxPorHora.toString()).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
         }
         val cooldownInput = dialogField("Ej. 120", cfg.cooldownChatSeg.toString()).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val fallbackSwitch = Switch(this).apply {
+            text = "Enviar mensaje de respaldo si ninguna regla coincide"
+            setTextColor(textPrimary)
+            isChecked = cfg.enviarRespaldoSinRegla
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        val vendorFilterSwitch = Switch(this).apply {
+            text = "Ignorar frases típicas de vendedor (ej. \"¿qué quieres?\")"
+            setTextColor(textPrimary)
+            isChecked = cfg.ignorarFrasesVendedor
+            setPadding(0, dp(4), 0, dp(8))
         }
         val skipShortSwitch = Switch(this).apply {
             text = "Omitir agradecimientos cortos (ok, gracias, 👍)"
@@ -1290,18 +1736,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(6))
         }
         val quietStartInput = dialogField("Hora inicio (0–23), ej. 22", cfg.silencioInicioHora.toString()).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            inputType = InputType.TYPE_CLASS_NUMBER
         }
         val quietEndInput = dialogField("Hora fin (0–23), ej. 7", cfg.silencioFinHora.toString()).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            inputType = InputType.TYPE_CLASS_NUMBER
         }
-
-        val supportedApps = listOf(
-            "com.facebook.orca" to "Facebook Messenger",
-            "com.facebook.mlite" to "Messenger Lite",
-            "com.whatsapp" to "WhatsApp",
-            "com.whatsapp.w4b" to "WhatsApp Business"
-        )
         val appChecks = supportedApps.map { (pkg, label) ->
             pkg to CheckBox(this).apply {
                 text = label
@@ -1310,15 +1749,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        box.addView(fallbackSwitch)
+        box.addView(vendorFilterSwitch)
+        box.addView(skipShortSwitch)
         box.addView(dialogLabel("Pausa mínima antes de responder (seg):"))
         box.addView(minInput)
         box.addView(dialogLabel("Pausa máxima antes de responder (seg):"))
         box.addView(maxInput)
-        box.addView(dialogLabel("Límite máximo de respuestas por hora:"))
+        box.addView(dialogLabel("Límite por hora opcional (0 = sin límite):"))
         box.addView(hourLimitInput)
         box.addView(dialogLabel("Espera mínima entre respuestas al mismo chat (seg):"))
         box.addView(cooldownInput)
-        box.addView(skipShortSwitch)
         box.addView(quietSwitch)
         box.addView(dialogLabel("Silencio desde las (hora 0–23):"))
         box.addView(quietStartInput)
@@ -1331,7 +1772,7 @@ class MainActivity : AppCompatActivity() {
 
         val scroll = ScrollView(this).apply { addView(box) }
         AlertDialog.Builder(this)
-            .setTitle("Seguridad, silencio y apps")
+            .setTitle("Filtros, silencio y apps")
             .setView(scroll)
             .setPositiveButton("Guardar") { _, _ ->
                 val selectedApps = appChecks.filter { it.second.isChecked }.map { it.first }.toSet()
@@ -1349,7 +1790,9 @@ class MainActivity : AppCompatActivity() {
                     silencioActivo = quietSwitch.isChecked,
                     silencioInicioHora = quietStartInput.text.toString().toIntOrNull() ?: cfg.silencioInicioHora,
                     silencioFinHora = quietEndInput.text.toString().toIntOrNull() ?: cfg.silencioFinHora,
-                    appsEscuchadas = selectedApps
+                    appsEscuchadas = selectedApps,
+                    enviarRespaldoSinRegla = fallbackSwitch.isChecked,
+                    ignorarFrasesVendedor = vendorFilterSwitch.isChecked
                 )
                 Toast.makeText(this, "Configuración guardada.", Toast.LENGTH_SHORT).show()
                 refreshUi()
