@@ -57,19 +57,41 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build versioned APK
+        id: build
         working-directory: android-app
         env:
           APP_VER_CODE: ${{ steps.ver.outputs.code }}
           APP_VER_NAME: ${{ steps.ver.outputs.name }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleDebug --no-daemon --stacktrace -PappVersionCode="$APP_VER_CODE" -PappVersionName="$APP_VER_NAME"
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/${{ steps.ver.outputs.apk }}"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > twostock-release.jks
+            export KEYSTORE_FILE="$PWD/twostock-release.jks"
+            export KEYSTORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            export KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            export KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+            gradle assembleRelease --no-daemon --stacktrace -PappVersionCode="$APP_VER_CODE" -PappVersionName="$APP_VER_NAME"
+            OUT_APK="app/build/outputs/apk/release/${{ steps.ver.outputs.apk }}"
+            cp app/build/outputs/apk/release/app-release.apk "$OUT_APK"
+            rm -f twostock-release.jks
+            echo "apk_path=android-app/$OUT_APK" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=release (firma fija)" >> "$GITHUB_OUTPUT"
+          else
+            gradle assembleDebug --no-daemon --stacktrace -PappVersionCode="$APP_VER_CODE" -PappVersionName="$APP_VER_NAME"
+            OUT_APK="app/build/outputs/apk/debug/${{ steps.ver.outputs.apk }}"
+            cp app/build/outputs/apk/debug/app-debug.apk "$OUT_APK"
+            echo "apk_path=android-app/$OUT_APK" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=debug (firma temporal — agrega ANDROID_KEYSTORE_BASE64 en Secrets para firma fija)" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: TwoStock-${{ steps.ver.outputs.tag }}
-          path: android-app/app/build/outputs/apk/debug/${{ steps.ver.outputs.apk }}
+          path: ${{ steps.build.outputs.apk_path }}
           retention-days: 30
 
       - name: Publish GitHub Release
@@ -79,7 +101,8 @@ jobs:
           name: TwoStock ${{ steps.ver.outputs.tag }}
           body: |
             Compilación automática de la app **TwoStock** para Android (`versionName ${{ steps.ver.outputs.name }}`, `versionCode ${{ steps.ver.outputs.code }}`).
+            Modo de firma: `${{ steps.build.outputs.signing_mode }}`.
 
             Para actualizar desde una versión anterior, descarga e instala el archivo **`${{ steps.ver.outputs.apk }}`**.
-          files: android-app/app/build/outputs/apk/debug/${{ steps.ver.outputs.apk }}
+          files: ${{ steps.build.outputs.apk_path }}
           make_latest: 'true'

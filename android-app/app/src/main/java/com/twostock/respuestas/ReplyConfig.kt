@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.regex.Pattern
@@ -14,7 +15,8 @@ data class ReplyRule(
     val nombre: String,
     val activa: Boolean,
     val claves: List<String>,
-    val respuesta: String
+    val respuesta: String,
+    val apps: Set<String> = emptySet()
 )
 
 data class CatalogEntry(
@@ -46,7 +48,10 @@ data class AppConfig(
     val appsEscuchadas: Set<String>,
     val reglas: List<ReplyRule>,
     val catalogo: List<CatalogEntry>,
-    val aprendizaje: List<LearnedCorrection> = emptyList()
+    val aprendizaje: List<LearnedCorrection> = emptyList(),
+    val silencioActivo: Boolean = false,
+    val silencioInicioHora: Int = 22,
+    val silencioFinHora: Int = 7
 )
 
 data class ReplyEvaluation(
@@ -74,6 +79,7 @@ object ReplyStore {
     private const val KEY_SENDER_COOLDOWNS = "sender_cooldowns_json"
     private const val KEY_RECENT_HASHES = "recent_hashes_json"
     private const val KEY_LOCAL_TRAINING = "local_training_json"
+    private const val KEY_LOCAL_POSITIVES = "local_positives_json"
 
     private const val DEFAULT_CONFIG_JSON = """
 {
@@ -170,6 +176,162 @@ object ReplyStore {
         return parsed.copy(aprendizaje = loadAllLearned(ctx, parsed.aprendizaje))
     }
 
+    private fun ensureConfigJsonObj(ctx: Context): JSONObject {
+        val raw = prefs(ctx).getString(KEY_CONFIG_JSON, null) ?: DEFAULT_CONFIG_JSON
+        return try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject(DEFAULT_CONFIG_JSON)
+        }
+    }
+
+    fun saveRule(ctx: Context, rule: ReplyRule) {
+        val root = ensureConfigJsonObj(ctx)
+        val arr = root.optJSONArray("reglas") ?: JSONArray()
+        val ruleObj = JSONObject()
+            .put("id", rule.id)
+            .put("nombre", rule.nombre.trim())
+            .put("activa", rule.activa)
+            .put("claves", JSONArray().apply { rule.claves.forEach { put(it) } })
+            .put("respuesta", rule.respuesta.trim())
+            .put("apps", JSONArray().apply { rule.apps.forEach { put(it) } })
+
+        var updated = false
+        val next = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == rule.id) {
+                next.put(ruleObj)
+                updated = true
+            } else {
+                next.put(o)
+            }
+        }
+        if (!updated) next.put(ruleObj)
+        root.put("reglas", next)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun toggleRule(ctx: Context, ruleId: String, active: Boolean) {
+        val root = ensureConfigJsonObj(ctx)
+        val arr = root.optJSONArray("reglas") ?: return
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == ruleId) {
+                o.put("activa", active)
+                break
+            }
+        }
+        root.put("reglas", arr)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun saveRuleApps(ctx: Context, ruleId: String, apps: Set<String>) {
+        val root = ensureConfigJsonObj(ctx)
+        val arr = root.optJSONArray("reglas") ?: return
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == ruleId) {
+                o.put("apps", JSONArray().apply { apps.forEach { put(it) } })
+                break
+            }
+        }
+        root.put("reglas", arr)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun deleteRule(ctx: Context, ruleId: String) {
+        val root = ensureConfigJsonObj(ctx)
+        val arr = root.optJSONArray("reglas") ?: return
+        val next = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") != ruleId) next.put(o)
+        }
+        root.put("reglas", next)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun saveBusinessInfo(
+        ctx: Context,
+        ubicacion: String,
+        contacto: String,
+        horario: String,
+        envios: String,
+        mensajeRespaldo: String
+    ) {
+        val root = ensureConfigJsonObj(ctx)
+        val negocio = root.optJSONObject("negocio") ?: JSONObject()
+        negocio.put("ubicacion", ubicacion.trim())
+        negocio.put("contacto", contacto.trim())
+        negocio.put("horario", horario.trim())
+        negocio.put("envios", envios.trim())
+        negocio.put("mensajeRespaldo", mensajeRespaldo.trim())
+        root.put("negocio", negocio)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun saveSecuritySettings(
+        ctx: Context,
+        pausaMinSeg: Int,
+        pausaMaxSeg: Int,
+        maxPorHora: Int,
+        cooldownChatSeg: Int,
+        omitirAgradecimientosCortos: Boolean,
+        silencioActivo: Boolean,
+        silencioInicioHora: Int,
+        silencioFinHora: Int,
+        appsEscuchadas: Set<String>
+    ) {
+        val safeMin = pausaMinSeg.coerceIn(1, 120)
+        val safeMax = pausaMaxSeg.coerceIn(safeMin, 300)
+        val safeApps = if (appsEscuchadas.isEmpty()) setOf("com.facebook.orca") else appsEscuchadas
+        val root = ensureConfigJsonObj(ctx)
+        val seguridad = root.optJSONObject("seguridad") ?: JSONObject()
+        seguridad.put("pausaMinSeg", safeMin)
+        seguridad.put("pausaMaxSeg", safeMax)
+        seguridad.put("maxPorHora", maxPorHora.coerceIn(1, 200))
+        seguridad.put("cooldownChatSeg", cooldownChatSeg.coerceIn(15, 3600))
+        seguridad.put("omitirAgradecimientosCortos", omitirAgradecimientosCortos)
+        seguridad.put("silencioActivo", silencioActivo)
+        seguridad.put("silencioInicioHora", silencioInicioHora.coerceIn(0, 23))
+        seguridad.put("silencioFinHora", silencioFinHora.coerceIn(0, 23))
+        seguridad.put("appsEscuchadas", JSONArray().apply { safeApps.forEach { put(it) } })
+        root.put("seguridad", seguridad)
+        prefs(ctx).edit().putString(KEY_CONFIG_JSON, root.toString()).apply()
+    }
+
+    fun exportConfigJson(ctx: Context): String {
+        val root = ensureConfigJsonObj(ctx)
+        root.put("app", "TwoStock Respuestas Android")
+        root.put("version", 2)
+
+        val cfg = loadConfig(ctx)
+        val corrArr = JSONArray()
+        val omitArr = JSONArray()
+        val seenNorm = mutableSetOf<String>()
+        for (item in cfg.aprendizaje) {
+            val normQ = ReplyEngine.normalize(item.pregunta)
+            if (normQ.isEmpty() || !seenNorm.add(normQ)) continue
+            if (item.omitir) {
+                omitArr.put(JSONObject().put("pregunta", item.pregunta))
+            } else if (item.respuesta.isNotBlank()) {
+                corrArr.put(
+                    JSONObject()
+                        .put("pregunta", item.pregunta)
+                        .put("respuesta", item.respuesta)
+                )
+            }
+        }
+        root.put(
+            "entrenamiento",
+            JSONObject()
+                .put("correcciones", corrArr)
+                .put("omitir", omitArr)
+        )
+        return root.toString(2)
+    }
+
     fun parseConfig(rawJson: String): AppConfig {
         val root = JSONObject(rawJson)
         val negocio = root.optJSONObject("negocio") ?: JSONObject()
@@ -199,13 +361,22 @@ object ReplyStore {
             }
             val resp = obj.optString("respuesta", "").trim()
             if (resp.isEmpty()) continue
+            val ruleApps = mutableSetOf<String>()
+            val ruleAppsArr = obj.optJSONArray("apps")
+            if (ruleAppsArr != null) {
+                for (j in 0 until ruleAppsArr.length()) {
+                    val pkg = ruleAppsArr.optString(j, "").trim()
+                    if (pkg.isNotEmpty()) ruleApps.add(pkg)
+                }
+            }
             rules.add(
                 ReplyRule(
                     id = obj.optString("id", "regla_$i"),
                     nombre = obj.optString("nombre", "Regla ${i + 1}").trim(),
                     activa = obj.optBoolean("activa", true),
                     claves = clavesList,
-                    respuesta = resp
+                    respuesta = resp,
+                    apps = ruleApps
                 )
             )
         }
@@ -270,27 +441,37 @@ object ReplyStore {
             appsEscuchadas = appsSet,
             reglas = rules,
             catalogo = catalog,
-            aprendizaje = learned
+            aprendizaje = learned,
+            silencioActivo = seguridad.optBoolean("silencioActivo", false),
+            silencioInicioHora = seguridad.optInt("silencioInicioHora", 22).coerceIn(0, 23),
+            silencioFinHora = seguridad.optInt("silencioFinHora", 7).coerceIn(0, 23)
         )
     }
 
     fun saveLocalFeedback(ctx: Context, pregunta: String, respuestaIdeal: String, omitir: Boolean) {
+        val cleanQ = pregunta.trim()
+        if (cleanQ.isEmpty()) return
+        val normQ = ReplyEngine.normalize(cleanQ)
         val raw = prefs(ctx).getString(KEY_LOCAL_TRAINING, "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         val next = JSONArray()
         next.put(
             JSONObject()
-                .put("pregunta", pregunta.trim())
+                .put("pregunta", cleanQ)
                 .put("respuesta", if (omitir) "" else respuestaIdeal.trim())
                 .put("omitir", omitir)
         )
-        for (i in 0 until minOf(arr.length(), 199)) {
-            next.put(arr.get(i))
+        for (i in 0 until arr.length()) {
+            if (next.length() >= 200) break
+            val existing = arr.optJSONObject(i) ?: continue
+            val eq = existing.optString("pregunta", "").trim()
+            if (eq.isEmpty() || ReplyEngine.normalize(eq) == normQ) continue
+            next.put(existing)
         }
         prefs(ctx).edit().putString(KEY_LOCAL_TRAINING, next.toString()).apply()
     }
 
-    fun loadAllLearned(ctx: Context, imported: List<LearnedCorrection>): List<LearnedCorrection> {
+    fun loadLocalTraining(ctx: Context): List<LearnedCorrection> {
         val localList = mutableListOf<LearnedCorrection>()
         val raw = prefs(ctx).getString(KEY_LOCAL_TRAINING, "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
@@ -306,7 +487,45 @@ object ReplyStore {
                 )
             )
         }
-        return localList + imported
+        return localList
+    }
+
+    fun deleteLocalTraining(ctx: Context, index: Int) {
+        val raw = prefs(ctx).getString(KEY_LOCAL_TRAINING, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        val next = JSONArray()
+        for (i in 0 until arr.length()) {
+            if (i == index) continue
+            next.put(arr.get(i))
+        }
+        prefs(ctx).edit().putString(KEY_LOCAL_TRAINING, next.toString()).apply()
+    }
+
+    fun savePositiveFeedback(ctx: Context, pregunta: String, respuesta: String, ruleName: String) {
+        val raw = prefs(ctx).getString(KEY_LOCAL_POSITIVES, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        val next = JSONArray()
+        next.put(
+            JSONObject()
+                .put("pregunta", pregunta.trim().take(160))
+                .put("respuesta", respuesta.trim().take(260))
+                .put("ruleName", ruleName)
+                .put("ts", System.currentTimeMillis())
+        )
+        for (i in 0 until minOf(arr.length(), 199)) {
+            next.put(arr.get(i))
+        }
+        prefs(ctx).edit().putString(KEY_LOCAL_POSITIVES, next.toString()).apply()
+    }
+
+    fun getPositiveCount(ctx: Context): Int {
+        val raw = prefs(ctx).getString(KEY_LOCAL_POSITIVES, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return 0 }
+        return arr.length()
+    }
+
+    fun loadAllLearned(ctx: Context, imported: List<LearnedCorrection>): List<LearnedCorrection> {
+        return loadLocalTraining(ctx) + imported
     }
 
     fun getRecentHourCount(ctx: Context): Int {
@@ -460,6 +679,18 @@ object ReplyEngine {
         return noMarks.replace(Regex("\\s+"), " ").trim().lowercase(Locale.ROOT)
     }
 
+    fun isQuietHoursActive(config: AppConfig, currentHour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Boolean {
+        if (!config.silencioActivo) return false
+        val start = config.silencioInicioHora.coerceIn(0, 23)
+        val end = config.silencioFinHora.coerceIn(0, 23)
+        if (start == end) return false
+        return if (start < end) {
+            currentHour in start until end
+        } else {
+            currentHour >= start || currentHour < end
+        }
+    }
+
     fun isShortAck(rawText: String): Boolean {
         val norm = normalize(rawText)
         if (norm.isEmpty() || norm.contains("?") || rawText.contains("¿")) return false
@@ -565,7 +796,7 @@ object ReplyEngine {
         return best
     }
 
-    fun evaluate(message: String, config: AppConfig): ReplyEvaluation {
+    fun evaluate(message: String, config: AppConfig, sourcePackage: String? = null): ReplyEvaluation {
         val norm = normalize(message)
         if (norm.isEmpty()) {
             return ReplyEvaluation("Mensaje vacío", "", true, null)
@@ -607,6 +838,9 @@ object ReplyEngine {
 
         for (rule in config.reglas) {
             if (!rule.activa) continue
+            if (sourcePackage != null && rule.apps.isNotEmpty() && !rule.apps.contains(sourcePackage)) {
+                continue
+            }
             if (rule.claves.any { keywordMatches(norm, it) }) {
                 return ReplyEvaluation(
                     ruleName = rule.nombre,

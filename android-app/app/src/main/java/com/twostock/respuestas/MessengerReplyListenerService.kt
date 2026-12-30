@@ -1,6 +1,7 @@
 package com.twostock.respuestas
 
 import android.app.Notification
+import android.app.Person
 import android.app.RemoteInput
 import android.content.Intent
 import android.os.Build
@@ -26,17 +27,43 @@ class MessengerReplyListenerService : NotificationListenerService() {
         val notification = sbn.notification ?: return
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
-        val (sender, incomingText) = extractSenderAndMessage(notification)
-        if (sender.isBlank() || incomingText.isBlank()) return
+        val extras = notification.extras
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            extras != null &&
+            extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        ) {
+            return
+        }
+
+        val (sender, incomingText, isFromSelf) = extractSenderAndMessage(notification)
+        if (isFromSelf || sender.isBlank() || incomingText.isBlank()) return
         if (isSystemNotice(incomingText)) return
 
-        val replyAction = findReplyAction(notification) ?: return
+        val replyAction = findReplyAction(notification)
+        if (replyAction == null) {
+            ReplyStore.appendActivity(
+                this,
+                sender,
+                incomingText,
+                "",
+                "Sin botón de respuesta directa",
+                true
+            )
+            notifyUiUpdated()
+            return
+        }
 
         val senderKey = ReplyEngine.normalize(sender)
         val msgHash = sha1("$senderKey|${ReplyEngine.normalize(incomingText)}")
 
         if (ReplyStore.wasRecentlyProcessed(this, msgHash)) return
         ReplyStore.markHashProcessed(this, msgHash)
+
+        if (ReplyEngine.isQuietHoursActive(config)) {
+            ReplyStore.appendActivity(this, sender, incomingText, "", "Omitido (horario de silencio)", true)
+            notifyUiUpdated()
+            return
+        }
 
         if (ReplyStore.getRecentHourCount(this) >= config.maxPorHora) {
             ReplyStore.appendActivity(this, sender, incomingText, "", "Omitido (límite por hora)", true)
@@ -50,7 +77,7 @@ class MessengerReplyListenerService : NotificationListenerService() {
             return
         }
 
-        val evaluation = ReplyEngine.evaluate(incomingText, config)
+        val evaluation = ReplyEngine.evaluate(incomingText, config, sbn.packageName)
         if (evaluation.skipped || evaluation.reply.isBlank()) {
             ReplyStore.appendActivity(this, sender, incomingText, "", evaluation.ruleName, true)
             notifyUiUpdated()
@@ -94,13 +121,32 @@ class MessengerReplyListenerService : NotificationListenerService() {
         }, delayMs)
     }
 
-    private fun extractSenderAndMessage(notification: Notification): Pair<String, String> {
-        val extras = notification.extras ?: return "" to ""
+    private data class ParsedNotification(
+        val sender: String,
+        val text: String,
+        val isFromSelf: Boolean
+    )
+
+    private fun extractSenderAndMessage(notification: Notification): ParsedNotification {
+        val extras = notification.extras ?: return ParsedNotification("", "", false)
         var sender = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         var text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         if (text.isEmpty()) {
             text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         }
+
+        var isFromSelf = false
+        val selfDisplay = extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()?.trim().orEmpty()
+        val selfPersonName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON)?.name?.toString()?.trim().orEmpty()
+        } else {
+            ""
+        }
+        val selfNorms = listOf(selfDisplay, selfPersonName)
+            .map { ReplyEngine.normalize(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
 
         // Handle stacked MessagingStyle notifications by grabbing the very last message
         @Suppress("DEPRECATION")
@@ -110,17 +156,33 @@ class MessengerReplyListenerService : NotificationListenerService() {
             if (lastBundle != null) {
                 val msgText = lastBundle.getCharSequence("text")?.toString()?.trim().orEmpty()
                 val msgSender = lastBundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
+                val personName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    @Suppress("DEPRECATION")
+                    lastBundle.getParcelable<Person>("sender_person")?.name?.toString()?.trim().orEmpty()
+                } else {
+                    ""
+                }
+                val finalSender = personName.ifEmpty { msgSender }
+                if (finalSender.isNotEmpty() && selfNorms.contains(ReplyEngine.normalize(finalSender))) {
+                    isFromSelf = true
+                }
                 if (msgText.isNotEmpty()) text = msgText
-                if (msgSender.isNotEmpty()) sender = msgSender
+                if (finalSender.isNotEmpty()) sender = finalSender
             }
         }
 
-        return sender to text
+        return ParsedNotification(sender, text, isFromSelf)
     }
 
     private fun findReplyAction(notification: Notification): Notification.Action? {
-        val actions = notification.actions ?: return null
-        val withInputs = actions.filter { !it.remoteInputs.isNullOrEmpty() && it.actionIntent != null }
+        val candidates = mutableListOf<Notification.Action>()
+        notification.actions?.let { candidates.addAll(it) }
+        try {
+            Notification.WearableExtender(notification).actions?.let { candidates.addAll(it) }
+        } catch (_: Exception) {
+        }
+
+        val withInputs = candidates.filter { !it.remoteInputs.isNullOrEmpty() && it.actionIntent != null }
         if (withInputs.isEmpty()) return null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
