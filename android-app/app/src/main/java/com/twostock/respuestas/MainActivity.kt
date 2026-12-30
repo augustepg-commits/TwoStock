@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -133,14 +134,13 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(16))
         }
-        val logo = TextView(this).apply {
-            text = "2S"
-            setTextColor(Color.parseColor("#0B0D11"))
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = cardDrawable(cyan, cyan, 12)
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_twostock_mark)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = cardDrawable(Color.parseColor("#121315"), borderColor, 12)
+            clipToOutline = true
+            contentDescription = "TwoStock"
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
         }
         val titleBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -251,13 +251,13 @@ class MainActivity : AppCompatActivity() {
             "Permitir"
         ) {
             try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
                 startActivity(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                         data = Uri.parse("package:$packageName")
                     }
                 )
-            } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         }
         permCard.addView(TextView(this).apply {
