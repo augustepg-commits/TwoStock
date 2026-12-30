@@ -21,6 +21,7 @@ Notas:
 
 from __future__ import annotations
 
+import os
 import pprint
 import re
 import unicodedata
@@ -41,6 +42,8 @@ EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_EXPORT_FILENAME = "publications_export.py"
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.py$")
+MAX_BODY_BYTES = 10 * 1024 * 1024
+MAX_ITEMS = 10_000
 
 
 def normalize_key_ascii(key: str) -> str:
@@ -119,7 +122,7 @@ class GeneratePyRequest(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    items: list[PublicationItem] = Field(..., description="Lista de publicaciones")
+    items: list[PublicationItem] = Field(..., max_length=MAX_ITEMS, description="Lista de publicaciones")
     filename: str | None = None
     marca: str | None = None
     fecha_catalogo: str | None = None
@@ -205,13 +208,32 @@ app = FastAPI(
     description="API FastAPI para validar publicaciones de repuestos y generar módulos Python exportables.",
 )
 
+_default_origins = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+_env_origins = os.getenv("TWOSTOCK_ALLOWED_ORIGINS", "")
+ALLOWED_ORIGINS = [o.strip() for o in _env_origins.split(",") if o.strip()] or _default_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 
 @app.get("/health")
@@ -230,8 +252,22 @@ async def generate_py(request: Request) -> JSONResponse:
     Recibe un JSON con `items` o `ítems`, valida con Pydantic, genera el archivo .py
     con `PUBLICATIONS = [...]` y devuelve código + URL de descarga.
     """
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="El cuerpo JSON excede el límite de 10 MB.")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Encabezado Content-Length inválido.")
+
+    body_bytes = await request.body()
+    if len(body_bytes) > MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="El cuerpo JSON excede el límite de 10 MB.")
+
     try:
-        raw_body = await request.json()
+        import json
+
+        raw_body = json.loads(body_bytes.decode("utf-8"))
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"JSON inválido: {exc}") from exc
 
@@ -313,4 +349,7 @@ if DIST_DIR.is_dir():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
+    host = os.getenv("TWOSTOCK_HOST", "127.0.0.1")
+    port = int(os.getenv("TWOSTOCK_PORT", "8000"))
+    reload_enabled = os.getenv("TWOSTOCK_RELOAD", "0") == "1"
+    uvicorn.run("server:app", host=host, port=port, reload=reload_enabled)

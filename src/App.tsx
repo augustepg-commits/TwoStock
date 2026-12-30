@@ -6,6 +6,9 @@ import { ToastHost } from './components/ToastHost';
 import type { ExportOutputTab, NavSection } from './types/catalog';
 import { ResumenView } from './views/ResumenView';
 
+import { AgentDrawer } from './components/AgentDrawer';
+import type { AgentMode } from './utils/agentContext';
+
 const FlujoView = lazy(() => import('./views/FlujoView').then((m) => ({ default: m.FlujoView })));
 const CargarPdfView = lazy(() => import('./views/CargarPdfView').then((m) => ({ default: m.CargarPdfView })));
 const CatalogoView = lazy(() => import('./views/CatalogoView').then((m) => ({ default: m.CatalogoView })));
@@ -14,6 +17,7 @@ const ExportarJsonView = lazy(() => import('./views/ExportarJsonView').then((m) 
 const PorPublicarView = lazy(() => import('./views/PorPublicarView').then((m) => ({ default: m.PorPublicarView })));
 const ScriptRenovarView = lazy(() => import('./views/ScriptRenovarView').then((m) => ({ default: m.ScriptRenovarView })));
 const AutoRespuestasView = lazy(() => import('./views/AutoRespuestasView').then((m) => ({ default: m.AutoRespuestasView })));
+const AgenteIaView = lazy(() => import('./views/AgenteIaView').then((m) => ({ default: m.AgenteIaView })));
 const AjustesView = lazy(() => import('./views/AjustesView').then((m) => ({ default: m.AjustesView })));
 const GuiaView = lazy(() => import('./views/GuiaView').then((m) => ({ default: m.GuiaView })));
 
@@ -64,6 +68,8 @@ const TwoStockApp: React.FC = () => {
   const [catalogBrandJump, setCatalogBrandJump] = useState<string | undefined>(undefined);
   const [exportTabJump, setExportTabJump] = useState<ExportOutputTab | undefined>(undefined);
   const [wizardStepJump, setWizardStepJump] = useState<number | undefined>(undefined);
+  const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
+  const [agentPrompt, setAgentPrompt] = useState<{ id: number; text: string; mode?: AgentMode } | null>(null);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -84,6 +90,13 @@ const TwoStockApp: React.FC = () => {
     setSection('flujo');
   };
 
+  const handleAskAgent = (text: string, mode: AgentMode = 'guia') => {
+    setAgentPrompt({ id: Date.now(), text, mode });
+    if (section !== 'agente_ia') {
+      setAgentDrawerOpen(true);
+    }
+  };
+
   return (
     <AppShell activeSection={section} onNavigate={setSection}>
       <Suspense fallback={<ViewFallback />}>
@@ -93,6 +106,15 @@ const TwoStockApp: React.FC = () => {
             onSelectBrandInCatalog={handleSelectBrand}
             onOpenExportTab={handleOpenExportTab}
             onOpenWizardStep={handleOpenWizardStep}
+          />
+        )}
+        {section === 'agente_ia' && (
+          <AgenteIaView
+            onNavigate={setSection}
+            onOpenWizardStep={handleOpenWizardStep}
+            onSelectBrandInCatalog={handleSelectBrand}
+            externalPrompt={agentPrompt}
+            onConsumeExternalPrompt={() => setAgentPrompt(null)}
           />
         )}
         {section === 'flujo' && (
@@ -122,9 +144,24 @@ const TwoStockApp: React.FC = () => {
         {section === 'auto_respuestas' && <AutoRespuestasView />}
         {section === 'ajustes' && <AjustesView />}
         {section === 'guia' && (
-          <GuiaView onNavigate={setSection} onOpenWizardStep={handleOpenWizardStep} />
+          <GuiaView
+            onNavigate={setSection}
+            onOpenWizardStep={handleOpenWizardStep}
+            onAskAgent={handleAskAgent}
+          />
         )}
       </Suspense>
+      <AgentDrawer
+        open={agentDrawerOpen}
+        onOpen={() => setAgentDrawerOpen(true)}
+        onClose={() => setAgentDrawerOpen(false)}
+        activeSection={section}
+        onNavigate={setSection}
+        onOpenWizardStep={handleOpenWizardStep}
+        onSelectBrandInCatalog={handleSelectBrand}
+        externalPrompt={agentPrompt}
+        onConsumeExternalPrompt={() => setAgentPrompt(null)}
+      />
       <ToastHost />
     </AppShell>
   );

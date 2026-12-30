@@ -38,7 +38,8 @@ class MainActivity : AppCompatActivity() {
         INICIO("Inicio", "Estado, respuestas de hoy y actividad"),
         REGLAS("Reglas", "Reglas, datos del negocio y apps"),
         ENTRENAMIENTO("Entrenamiento", "Correcciones aprendidas"),
-        AJUSTES("Ajustes y apps", "Permisos, filtros, respaldo e ignorados")
+        AJUSTES("Ajustes y apps", "Permisos, filtros, respaldo e ignorados"),
+        GUIA("Guía y ayuda", "Diagnóstico en vivo y pasos rápidos")
     }
 
     private val bgMain = Color.parseColor("#0F1116")
@@ -73,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private var currentSection = Section.INICIO
     private var drawerOpen = false
     private var lastTestedMessage = ""
+    private var testSourcePkg: String? = "com.facebook.orca"
     private var versionLabel = "v1.0.0"
 
     private lateinit var headerSubtitle: TextView
@@ -106,6 +108,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var batteryPermStatus: TextView
     private lateinit var securitySummaryText: TextView
     private lateinit var ignoredContainer: LinearLayout
+
+    // Guia views
+    private lateinit var guideDiagText: TextView
 
     private val updateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -240,16 +245,19 @@ class MainActivity : AppCompatActivity() {
         val reglas = buildReglasSection()
         val entrenamiento = buildEntrenamientoSection()
         val ajustes = buildAjustesSection()
+        val guia = buildGuiaSection()
 
         sectionContainers[Section.INICIO] = inicio
         sectionContainers[Section.REGLAS] = reglas
         sectionContainers[Section.ENTRENAMIENTO] = entrenamiento
         sectionContainers[Section.AJUSTES] = ajustes
+        sectionContainers[Section.GUIA] = guia
 
         pagesHolder.addView(inicio)
         pagesHolder.addView(reglas)
         pagesHolder.addView(entrenamiento)
         pagesHolder.addView(ajustes)
+        pagesHolder.addView(guia)
 
         mainScroll = ScrollView(this).apply {
             setBackgroundColor(bgMain)
@@ -573,6 +581,29 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(8) }
         }
         testCard.addView(input)
+        val simAppBtn = secondaryButton("Probar como: Messenger").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        simAppBtn.setOnClickListener {
+            val options = listOf<Pair<String?, String>>(
+                null to "Todas las apps",
+                "com.facebook.orca" to "Facebook Messenger",
+                "com.facebook.mlite" to "Messenger Lite",
+                "com.whatsapp" to "WhatsApp",
+                "com.whatsapp.w4b" to "WhatsApp Business"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Simular como mensaje de...")
+                .setItems(options.map { it.second }.toTypedArray()) { _, which ->
+                    testSourcePkg = options[which].first
+                    simAppBtn.text = "Probar como: ${options[which].second}"
+                }
+                .show()
+        }
+        testCard.addView(simAppBtn)
         testResultText = TextView(this).apply {
             setTextColor(textSecondary)
             textSize = 12f
@@ -588,7 +619,7 @@ class MainActivity : AppCompatActivity() {
             }
             lastTestedMessage = msg
             val cfg = ReplyStore.loadConfig(this)
-            val res = ReplyEngine.evaluate(msg, cfg)
+            val res = ReplyEngine.evaluate(msg, cfg, testSourcePkg)
             testResultText.text = if (res.skipped) {
                 "Omitido (${res.ruleName})"
             } else {
@@ -878,6 +909,92 @@ class MainActivity : AppCompatActivity() {
         return col
     }
 
+    private fun buildGuiaSection(): LinearLayout {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        // Live readiness diagnostics card
+        val diagCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = sectionParams()
+        }
+        diagCard.addView(sectionTitle("Diagnóstico rápido del teléfono"))
+        guideDiagText = TextView(this).apply {
+            setTextColor(textSecondary)
+            textSize = 12.5f
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(0, 0, 0, dp(10))
+        }
+        diagCard.addView(guideDiagText)
+        diagCard.addView(primaryButton("Abrir Info. de la app (permisos)") {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+        diagCard.addView(secondaryButton("Ir a Ajustes y apps") {
+            selectSection(Section.AJUSTES)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        })
+        col.addView(diagCard)
+
+        val guideItems = listOf(
+            "1. Rutina diaria recomendada" to
+                "• Revisa en Inicio el contador «Respondidas hoy» (se reinicia solo cada día).\n" +
+                "• Toca cualquier respuesta reciente para abrir ese chat directo en Messenger.\n" +
+                "• Si una respuesta no te convenció, usa «Entrenar» o «Ignorar chat».",
+            "2. Evitar responder a vendedores o chats personales" to
+                "• Mantén desactivado «Enviar respaldo sin regla» en Ajustes.\n" +
+                "• Deja activo «Ignorar frases de vendedor» (detecta frases como «sí, qué necesitas»).\n" +
+                "• Para excluir un chat para siempre, toca «Ignorar chat» desde Actividad reciente.",
+            "3. Desbloquear «Configuración restringida»" to
+                "• Si Android 13/14/15 o Xiaomi/HyperOS bloquea Acceso a notificaciones:\n" +
+                "• Toca el botón de arriba «Abrir Info. de la app» → menú de 3 puntos (o abajo) → «Permitir configuración restringida».\n" +
+                "• Después entra a Acceso a notificaciones y activa TwoStock.",
+            "4. Reglas distintas por app" to
+                "• En la sección Reglas puedes elegir qué reglas aplican a Facebook Messenger, Messenger Lite, WhatsApp o WhatsApp Business.\n" +
+                "• Usa «Probar regla aquí» en Inicio eligiendo la app origen para confirmar antes de activar.",
+            "5. Sincronizar con la web TwoStock" to
+                "• Web → Android: exporta tu archivo JSON desde Auto-Respuestas FB e impórtalo aquí en Ajustes.\n" +
+                "• Android → Web: exporta twostock_backup_android.json e impórtalo en Auto-Respuestas FB para fusionar tus correcciones y chats ignorados.",
+            "6. Actualizar APK sin «conflicto con el paquete»" to
+                "• Si un APK viejo tenía firma distinta, exporta primero tu respaldo JSON, desinstala esa versión una sola vez e instala la nueva compilada con firma fija en GitHub."
+        )
+
+        for ((title, body) in guideItems) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = cardDrawable()
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                layoutParams = sectionParams()
+            }
+            card.addView(sectionTitle(title))
+            card.addView(TextView(this).apply {
+                text = body
+                setTextColor(textSecondary)
+                textSize = 12.5f
+                setLineSpacing(dp(4).toFloat(), 1f)
+            })
+            col.addView(card)
+        }
+
+        return col
+    }
+
     private fun sectionParams(): LinearLayout.LayoutParams {
         return LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1083,6 +1200,21 @@ class MainActivity : AppCompatActivity() {
             "Pausa ${cfg.pausaMinSeg}–${cfg.pausaMaxSeg}s · Límite: $hourCapLabel · Silencio: $quietLabel\n" +
                 "Respaldo: $fallbackLabel · Filtro vendedor: ${if (cfg.ignorarFrasesVendedor) "activo" else "apagado"}\n" +
                 "Apps: $appLabels"
+
+        if (::guideDiagText.isInitialized) {
+            val activeRulesCount = cfg.reglas.count { it.activa }
+            val notifIcon = if (notifOk) "OK" else "FALTA"
+            val batIcon = if (batOk) "OK" else "REVISAR"
+            val vendorIcon = if (cfg.ignorarFrasesVendedor) "ACTIVO" else "APAGADO"
+            val fallbackIcon = if (cfg.enviarRespaldoSinRegla) "ACTIVO (cuidado)" else "SOLO CON REGLA"
+            guideDiagText.text =
+                "• Acceso a notificaciones: $notifIcon\n" +
+                "• Batería sin restricción: $batIcon\n" +
+                "• Reglas activas: $activeRulesCount · Catálogo: ${cfg.catalogo.size} repuestos\n" +
+                "• Filtro anti-vendedores: $vendorIcon\n" +
+                "• Respuesta de respaldo: $fallbackIcon\n" +
+                "• Chats ignorados: ${cfg.chatsIgnorados.size}"
+        }
 
         // Ignored chats list
         ignoredContainer.removeAllViews()

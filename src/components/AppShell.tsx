@@ -13,6 +13,7 @@ import {
   MessageSquareText,
   Menu,
   X,
+  Bot,
 } from 'lucide-react';
 import type { NavSection } from '../types/catalog';
 import { BrandLogo, TwoStockMark } from './BrandLogo';
@@ -26,6 +27,7 @@ interface AppShellProps {
 
 const SECTION_META: Record<NavSection, { label: string; title: string }> = {
   resumen: { label: 'Inicio', title: 'Resumen general' },
+  agente_ia: { label: 'Agente IA', title: 'Copiloto TwoStock IA' },
   flujo: { label: 'Paso a paso', title: 'Asistente paso a paso' },
   cargar_pdf: { label: 'Cargar PDF', title: 'Importar lista PDF' },
   catalogo: { label: 'Catálogo', title: 'Repuestos y precios' },
@@ -46,6 +48,7 @@ const NAV_GROUPS: {
     label: 'Operación diaria',
     items: [
       { id: 'resumen', label: 'Inicio', icon: LayoutGrid },
+      { id: 'agente_ia', label: 'Agente IA', icon: Bot },
       { id: 'flujo', label: 'Paso a paso', icon: ListChecks },
       { id: 'por_publicar', label: 'Por publicar', icon: FolderKanban },
     ],

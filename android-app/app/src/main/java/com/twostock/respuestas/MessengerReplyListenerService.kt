@@ -12,7 +12,8 @@ import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.LinkedHashMap
 import kotlin.random.Random
 
 class MessengerReplyListenerService : NotificationListenerService() {
@@ -155,7 +156,11 @@ class MessengerReplyListenerService : NotificationListenerService() {
 
         handler.postDelayed({
             if (!ReplyStore.isServiceActive(this)) return@postDelayed
-            if (config.maxPorHora > 0 && ReplyStore.getRecentHourCount(this) >= config.maxPorHora) {
+            val latest = ReplyStore.loadConfig(this)
+            if (ReplyStore.isChatIgnored(latest, sender)) return@postDelayed
+            if (ReplyEngine.isQuietHoursActive(latest)) return@postDelayed
+            if (ReplyStore.isSenderInCooldown(this, senderKey, latest.cooldownChatSeg)) return@postDelayed
+            if (latest.maxPorHora > 0 && ReplyStore.getRecentHourCount(this) >= latest.maxPorHora) {
                 return@postDelayed
             }
             val sent = sendRemoteReply(replyAction, evaluation.reply)
@@ -319,12 +324,17 @@ class MessengerReplyListenerService : NotificationListenerService() {
 
     companion object {
         const val ACTION_ACTIVITY_UPDATED = "com.twostock.respuestas.ACTIVITY_UPDATED"
-        private val chatIntents = ConcurrentHashMap<String, PendingIntent>()
+        private const val MAX_CACHED_CHATS = 100
+        private val chatIntents: MutableMap<String, PendingIntent> = Collections.synchronizedMap(
+            object : LinkedHashMap<String, PendingIntent>(64, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PendingIntent>?): Boolean {
+                    return size > MAX_CACHED_CHATS
+                }
+            }
+        )
 
         private fun cacheChatIntent(pkg: String, senderKey: String, pendingIntent: PendingIntent) {
-            if (chatIntents.size > 120) {
-                chatIntents.clear()
-            }
+            if (senderKey.isBlank()) return
             chatIntents["$pkg|$senderKey"] = pendingIntent
         }
 

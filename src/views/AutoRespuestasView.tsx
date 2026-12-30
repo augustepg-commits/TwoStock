@@ -13,6 +13,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useCatalog } from '../context/CatalogContext';
 import { calcSalePrice, downloadTextFile } from '../utils/catalogUtils';
@@ -94,6 +95,7 @@ export const AutoRespuestasView: React.FC = () => {
   const [draftReply, setDraftReply] = useState('');
   const newRuleBoxRef = useRef<HTMLDivElement>(null);
   const draftNameInputRef = useRef<HTMLInputElement>(null);
+  const importAndroidRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -102,6 +104,14 @@ export const AutoRespuestasView: React.FC = () => {
       // Ignore quota errors
     }
   }, [config]);
+
+  useEffect(() => {
+    const onExternalUpdate = () => {
+      setConfig(loadSavedConfig());
+    };
+    window.addEventListener('twostock-auto-reply-updated', onExternalUpdate);
+    return () => window.removeEventListener('twostock-auto-reply-updated', onExternalUpdate);
+  }, []);
 
   const scriptPayload = useMemo(
     () => buildAutoReplyPythonScript(config, activeSnapshot.items, settings.factorVenta),
@@ -218,6 +228,9 @@ export const AutoRespuestasView: React.FC = () => {
         maxPorHora: config.maxPorHora,
         cooldownChatSeg: config.cooldownChatSeg,
         omitirAgradecimientosCortos: true,
+        enviarRespaldoSinRegla: false,
+        ignorarFrasesVendedor: true,
+        chatsIgnorados: [],
         appsEscuchadas: ['com.facebook.orca'],
       },
       reglas: config.reglas.map((r) => ({
@@ -253,6 +266,110 @@ export const AutoRespuestasView: React.FC = () => {
       'application/json;charset=utf-8'
     );
     notify('Descargado twostock_reglas_android.json', 'success');
+  };
+
+  const handleImportAndroidJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        notify('El archivo seleccionado no es un JSON válido.', 'error');
+        return;
+      }
+      const neg = (parsed.negocio && typeof parsed.negocio === 'object' ? parsed.negocio : {}) as Record<string, unknown>;
+      const seg = (parsed.seguridad && typeof parsed.seguridad === 'object' ? parsed.seguridad : {}) as Record<string, unknown>;
+      const rawRules = Array.isArray(parsed.reglas) ? parsed.reglas : [];
+      const importedRules: AutoReplyRule[] = rawRules
+        .map((r, i) => {
+          const obj = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+          const respuesta = String(obj.respuesta ?? '').trim();
+          if (!respuesta) return null;
+          const claves = Array.isArray(obj.claves)
+            ? obj.claves.map((k) => String(k).trim()).filter(Boolean).join(', ')
+            : String(obj.palabrasClave ?? '').trim();
+          return {
+            id: String(obj.id || `regla_imp_${i}`),
+            nombre: String(obj.nombre || `Regla ${i + 1}`).trim(),
+            activa: obj.activa !== false,
+            palabrasClave: claves,
+            respuesta,
+          };
+        })
+        .filter((r): r is AutoReplyRule => r !== null);
+
+      const ent = (parsed.entrenamiento && typeof parsed.entrenamiento === 'object' ? parsed.entrenamiento : {}) as Record<string, unknown>;
+      const corrArr = Array.isArray(ent.correcciones) ? ent.correcciones : [];
+      const omitArr = Array.isArray(ent.omitir) ? ent.omitir : [];
+      const existingQs = new Set(
+        (config.entrenamiento || []).map((e) => e.pregunta.trim().toLowerCase())
+      );
+      const todayIso = new Date().toISOString();
+      const addedExamples: TrainingExample[] = [];
+      for (const raw of corrArr) {
+        const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+        const q = String(o.pregunta ?? '').trim();
+        const r = String(o.respuesta ?? '').trim();
+        if (!q || !r || existingQs.has(q.toLowerCase())) continue;
+        existingQs.add(q.toLowerCase());
+        addedExamples.push({
+          id: `imp_c_${Date.now()}_${addedExamples.length}`,
+          pregunta: q,
+          respuestaDada: '',
+          reglaNombre: 'Importado desde Android',
+          calificacion: 'negativa',
+          respuestaIdeal: r,
+          omitirPregunta: false,
+          nota: String(o.nota ?? '').trim(),
+          fecha: todayIso,
+        });
+      }
+      for (const raw of omitArr) {
+        const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+        const q = String(o.pregunta ?? '').trim();
+        if (!q || existingQs.has(q.toLowerCase())) continue;
+        existingQs.add(q.toLowerCase());
+        addedExamples.push({
+          id: `imp_o_${Date.now()}_${addedExamples.length}`,
+          pregunta: q,
+          respuestaDada: '',
+          reglaNombre: 'Importado desde Android',
+          calificacion: 'negativa',
+          omitirPregunta: true,
+          nota: String(o.nota ?? '').trim(),
+          fecha: todayIso,
+        });
+      }
+
+      setConfig((prev) => ({
+        ...prev,
+        ubicacion: typeof neg.ubicacion === 'string' && neg.ubicacion.trim() ? neg.ubicacion.trim() : prev.ubicacion,
+        contacto: typeof neg.contacto === 'string' && neg.contacto.trim() ? neg.contacto.trim() : prev.contacto,
+        horario: typeof neg.horario === 'string' && neg.horario.trim() ? neg.horario.trim() : prev.horario,
+        envios: typeof neg.envios === 'string' && neg.envios.trim() ? neg.envios.trim() : prev.envios,
+        mensajeRespaldo:
+          typeof neg.mensajeRespaldo === 'string' && neg.mensajeRespaldo.trim()
+            ? neg.mensajeRespaldo.trim()
+            : prev.mensajeRespaldo,
+        pausaMinSeg:
+          typeof seg.pausaMinSeg === 'number' && seg.pausaMinSeg >= 1 ? seg.pausaMinSeg : prev.pausaMinSeg,
+        pausaMaxSeg:
+          typeof seg.pausaMaxSeg === 'number' && seg.pausaMaxSeg >= 1 ? seg.pausaMaxSeg : prev.pausaMaxSeg,
+        maxPorHora:
+          typeof seg.maxPorHora === 'number' && seg.maxPorHora >= 1 ? seg.maxPorHora : prev.maxPorHora,
+        cooldownChatSeg:
+          typeof seg.cooldownChatSeg === 'number' && seg.cooldownChatSeg >= 15
+            ? seg.cooldownChatSeg
+            : prev.cooldownChatSeg,
+        reglas: importedRules.length > 0 ? importedRules : prev.reglas,
+        entrenamiento: [...addedExamples, ...(prev.entrenamiento || [])],
+      }));
+      notify(
+        `Sincronizado desde Android: ${importedRules.length} reglas y ${addedExamples.length} aprendizajes nuevos.`,
+        'success'
+      );
+    } catch {
+      notify('No se pudo leer el respaldo JSON de Android.', 'error');
+    }
   };
 
   const handleUpdateExamples = (next: TrainingExample[]) => {
@@ -302,14 +419,34 @@ export const AutoRespuestasView: React.FC = () => {
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={exportAndroidJson}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
-            >
-              <Download className="w-4 h-4 stroke-[2.3]" />
-              <span>Exportar JSON Android</span>
-            </button>
+            <>
+              <input
+                ref={importAndroidRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  void handleImportAndroidJson(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => importAndroidRef.current?.click()}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4]/60"
+              >
+                <Upload className="w-4 h-4 text-[#33C6F4]" />
+                <span>Importar respaldo Android</span>
+              </button>
+              <button
+                type="button"
+                onClick={exportAndroidJson}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+              >
+                <Download className="w-4 h-4 stroke-[2.3]" />
+                <span>Exportar JSON Android</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -796,7 +933,7 @@ export const AutoRespuestasView: React.FC = () => {
           </h2>
         </div>
         <p className="text-[12.5px] text-[#9BA5B5]">
-          Versión <strong className="text-[#F4F6F9]">v1.6</strong>: entra automáticamente a la carpeta <strong className="text-[#F4F6F9]">Marketplace</strong>, evita bucles con nombres en negrita, detecta mensajes propios por etiqueta/color/posición, ignora agradecimientos cortos y verifica que cada respuesta salga.
+          Versión <strong className="text-[#F4F6F9]">v1.7</strong>: entra automáticamente a la carpeta <strong className="text-[#F4F6F9]">Marketplace</strong>, aplica correcciones del entrenamiento, evita bucles con nombres en negrita, detecta mensajes propios por etiqueta/color/posición, ignora agradecimientos cortos y verifica que cada respuesta salga.
         </p>
 
         <div className="space-y-2">

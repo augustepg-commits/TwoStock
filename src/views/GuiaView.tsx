@@ -20,14 +20,69 @@ import {
   HardDriveDownload,
   PlayCircle,
   MessageSquareText,
+  Bot,
+  Search,
+  Smartphone,
+  CheckSquare,
+  Square,
+  RotateCcw,
 } from 'lucide-react';
 import type { NavSection } from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
 import { buildWindowsLauncherBat, downloadTextFile } from '../utils/catalogUtils';
+import type { AgentMode } from '../utils/agentContext';
 
 interface GuiaViewProps {
   onNavigate: (section: NavSection) => void;
   onOpenWizardStep: (step: number) => void;
+  onAskAgent: (prompt: string, mode?: AgentMode) => void;
+}
+
+const DAILY_CHECKLIST_KEY = 'twostock_daily_checklist_v1';
+
+const DAILY_CHECKLIST_ITEMS = [
+  {
+    id: 'pdf',
+    title: 'Confirmar si llegó lista PDF nueva',
+    desc: 'Si cambió la lista del proveedor, súbela en Paso 1 y revisa el Comparador.',
+  },
+  {
+    id: 'fotos',
+    title: 'Preparar lote y revisar revisar_fotos.html',
+    desc: 'Verifica carpetas con 0 o 1 foto antes de publicar en Marketplace.',
+  },
+  {
+    id: 'publicar',
+    title: 'Publicar tanda sana (10 a 20 artículos)',
+    desc: 'Ejecuta paso5_publicar_fb.py desde la carpeta de publicaciones y revisa pausas.',
+  },
+  {
+    id: 'respuestas',
+    title: 'Revisar Auto-Respuestas en Android / PC',
+    desc: 'Mira "Respondidas hoy", ignora chats de vendedores y entrena alguna respuesta si hace falta.',
+  },
+  {
+    id: 'respaldo',
+    title: 'Respaldo semanal al día',
+    desc: 'Descarga respaldo completo (.json) en Ajustes para proteger listas y reglas.',
+  },
+];
+
+function getTodayKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function loadDailyChecklist(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(DAILY_CHECKLIST_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { date?: string; done?: Record<string, boolean> };
+    if (parsed.date !== getTodayKey()) return {};
+    return parsed.done ?? {};
+  } catch {
+    return {};
+  }
 }
 
 function buildManualText(carpetaDestino: string): string {
@@ -157,9 +212,41 @@ RUTA C — RECUPERAR ANUNCIOS SIN FOTOS O PUBLICADOS CON 1 SOLA FOTO
 `;
 }
 
-export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep }) => {
+export const GuiaView: React.FC<GuiaViewProps> = ({
+  onNavigate,
+  onOpenWizardStep,
+  onAskAgent,
+}) => {
   const { settings, notify } = useCatalog();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [checklist, setChecklist] = useState<Record<string, boolean>>(() => loadDailyChecklist());
+
+  const toggleChecklist = (id: string) => {
+    setChecklist((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        localStorage.setItem(
+          DAILY_CHECKLIST_KEY,
+          JSON.stringify({ date: getTodayKey(), done: next })
+        );
+      } catch {
+        // Ignore quota errors
+      }
+      return next;
+    });
+  };
+
+  const resetChecklist = () => {
+    setChecklist({});
+    try {
+      localStorage.removeItem(DAILY_CHECKLIST_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const completedChecklist = DAILY_CHECKLIST_ITEMS.filter((it) => checklist[it.id]).length;
 
   const manualText = useMemo(
     () => buildManualText(settings.carpetaDestinoNombre),
@@ -395,8 +482,57 @@ export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep
       a: 'Entra en «Ajustes y respaldo» → «Descargar respaldo completo (.json)». En la computadora nueva abres TwoStock, entras a Ajustes y cargas ese archivo.',
     },
     {
+      q: 'Android muestra «Configuración restringida» al activar permisos',
+      a: 'En Android 13/14/15 o Xiaomi/HyperOS ve a Ajustes del teléfono → Apps → TwoStock → menú de 3 puntos (o parte inferior de Info. de la app) → «Permitir configuración restringida». Luego vuelve a Acceso a notificaciones y activa TwoStock.',
+    },
+    {
+      q: 'Al actualizar el APK sale «conflicto con el paquete»',
+      a: 'Ocurre si la versión instalada tenía una firma temporal distinta. Exporta tu respaldo JSON desde la app Android, desinstala esa versión una sola vez e instala la nueva compilada con tus secretos de firma fijos en GitHub.',
+    },
+    {
+      q: 'El bot de Android respondió a un vendedor al que yo le escribí',
+      a: 'Mantén desactivado «Enviar respaldo sin regla», activa «Ignorar frases de vendedor» y toca «Ignorar chat» en esa conversación desde Inicio. Así el bot protege tus compras y chats personales.',
+    },
+    {
       q: 'Veo la página en blanco o no aparecen botones nuevos',
       a: 'Pulsa Ctrl + Shift + R en Windows (o Cmd + Shift + R en Mac) para recargar saltando la caché del navegador.',
+    },
+  ];
+
+  const qNorm = searchQuery.trim().toLowerCase();
+  const filteredFaqs = useMemo(() => {
+    if (!qNorm) return faqs;
+    return faqs.filter(
+      (f) => f.q.toLowerCase().includes(qNorm) || f.a.toLowerCase().includes(qNorm)
+    );
+  }, [qNorm, faqs]);
+
+  const filteredFileMap = useMemo(() => {
+    if (!qNorm) return fileMap;
+    return fileMap.filter(
+      (f) =>
+        f.name.toLowerCase().includes(qNorm) ||
+        f.desc.toLowerCase().includes(qNorm) ||
+        f.protect.toLowerCase().includes(qNorm)
+    );
+  }, [qNorm, fileMap]);
+
+  const androidGuideCards = [
+    {
+      title: 'Menú hamburguesa (5 áreas claras)',
+      body: 'Todo está organizado sin saturar la pantalla: Inicio (Respondidas hoy + toque para abrir el chat en Messenger), Reglas, Entrenamiento, Ajustes y apps, y Guía y ayuda.',
+    },
+    {
+      title: 'Reglas distintas por cada app',
+      body: 'Puedes decidir qué reglas responden en Facebook Messenger, Messenger Lite, WhatsApp o WhatsApp Business para ser más específico en cada canal.',
+    },
+    {
+      title: 'Protección de chats personales y vendedores',
+      body: 'Con el respaldo genérico desactivado y el filtro de frases de vendedor activo, el bot evita responder cuando tú iniciaste la consulta. Usa «Ignorar chat» con un toque para excluirlo para siempre.',
+    },
+    {
+      title: 'Sincronización Android ↔ Web',
+      body: 'Exporta JSON desde la web para cargar reglas y catálogo en tu teléfono. Cuando entrenes correcciones en el celular, exporta twostock_backup_android.json e impórtalo de vuelta en Auto-Respuestas FB.',
     },
   ];
 
@@ -418,6 +554,14 @@ export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep
         </div>
 
         <div className="flex flex-wrap gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('agente_ia')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-semibold text-[#33C6F4] bg-[#161B24] border border-[#33C6F4]/40 hover:bg-[#1B2330]"
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>Preguntar al Agente IA</span>
+          </button>
           <button
             type="button"
             onClick={() => void copy(manualText, 'all-guide', 'Manual completo copiado')}
@@ -458,6 +602,92 @@ export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep
           </button>
         </div>
       </div>
+
+      {/* Search + Ask AI Quick Bar */}
+      <div className="bg-[#16181D] border border-[#282C35] rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[#7F899B] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Buscar en la guía: ej. restringida, python, 1 foto, respaldo, android..."
+            className="w-full rounded-lg bg-[#111215] border border-[#2C313C] pl-9 pr-3 py-2 text-[13px] text-[#F4F6F9] placeholder-[#6F7889] focus:outline-none focus:border-[#33C6F4]"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            onAskAgent(
+              searchQuery.trim()
+                ? `Ayúdame con esta duda en TwoStock: ${searchQuery.trim()}`
+                : 'Explícame de forma sencilla la rutina diaria ideal en TwoStock (web, PC y Android).',
+              'guia'
+            )
+          }
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 shrink-0"
+        >
+          <Bot className="w-4 h-4 stroke-[2.2]" />
+          <span>{searchQuery.trim() ? 'Resolver con IA' : 'Preguntar al Agente IA'}</span>
+        </button>
+      </div>
+
+      {/* Daily Operator Checklist */}
+      <section className="bg-[#16181D] border border-emerald-500/30 rounded-xl p-5 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-[16.5px] font-semibold text-[#F4F6F9]">
+              Checklist diario del operador ({completedChecklist}/{DAILY_CHECKLIST_ITEMS.length})
+            </h2>
+            <p className="text-[12.5px] text-[#98A1B0] mt-0.5">
+              Se reinicia automáticamente cada día para que no se te escape ningún paso clave.
+            </p>
+          </div>
+          {completedChecklist > 0 && (
+            <button
+              type="button"
+              onClick={resetChecklist}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] text-[#9BA5B5] bg-[#111215] border border-[#2C313C] hover:text-[#F4F6F9] self-start sm:self-center"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reiniciar hoy</span>
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {DAILY_CHECKLIST_ITEMS.map((item) => {
+            const done = Boolean(checklist[item.id]);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => toggleChecklist(item.id)}
+                className={`text-left rounded-lg border p-3 flex items-start gap-2.5 transition-colors ${
+                  done
+                    ? 'bg-emerald-500/[0.08] border-emerald-500/35'
+                    : 'bg-[#111215] border-[#282C35] hover:border-[#3A4150]'
+                }`}
+              >
+                {done ? (
+                  <CheckSquare className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <Square className="w-4 h-4 text-[#7F899B] shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div
+                    className={`text-[12.5px] font-semibold leading-snug ${
+                      done ? 'text-emerald-200 line-through' : 'text-[#F4F6F9]'
+                    }`}
+                  >
+                    {item.title}
+                  </div>
+                  <p className="text-[11.5px] text-[#98A1B0] mt-0.5 leading-relaxed">{item.desc}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* What do you want to do today? (4 Quick Routes) */}
       <section className="space-y-3">
@@ -646,7 +876,7 @@ export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {fileMap.map((item) => {
+          {filteredFileMap.map((item) => {
             const isCritical = item.protect === 'NO BORRAR';
             return (
               <div
@@ -807,22 +1037,92 @@ export const GuiaView: React.FC<GuiaViewProps> = ({ onNavigate, onOpenWizardStep
         </ol>
       </section>
 
+      {/* Android App TwoStock Guide */}
+      <section className="bg-[#16181D] border border-[#33C6F4]/35 rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-[#111215] border border-[#282C35] flex items-center justify-center shrink-0">
+              <Smartphone className="w-5 h-5 text-[#33C6F4]" />
+            </div>
+            <div>
+              <h2 className="font-display text-[17px] font-semibold text-[#F4F6F9]">
+                Guía de la app Android TwoStock (Auto-Respuestas)
+              </h2>
+              <p className="text-[13px] text-[#98A1B0] mt-0.5">
+                Cómo sacarle el máximo provecho desde tu teléfono en Messenger y WhatsApp sin responder chats personales.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('auto_respuestas')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-[#33C6F4] bg-[#111215] border border-[#2C313C] hover:border-[#33C6F4] shrink-0 self-start sm:self-center"
+          >
+            <span>Abrir Auto-Respuestas</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {androidGuideCards.map((card) => (
+            <div
+              key={card.title}
+              className="bg-[#111215] border border-[#282C35] rounded-lg p-3.5 space-y-1"
+            >
+              <div className="text-[13px] font-semibold text-[#F4F6F9]">{card.title}</div>
+              <p className="text-[12.5px] text-[#98A1B0] leading-relaxed">{card.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Troubleshooting */}
       <section className="bg-[#16181D] border border-[#282C35] rounded-xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2.5">
-          <AlertCircle className="w-5 h-5 text-amber-400" />
-          <h2 className="font-display text-[17px] font-semibold text-[#F4F6F9]">
-            Si algo falla mañana, revisa esto
-          </h2>
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-400" />
+            <h2 className="font-display text-[17px] font-semibold text-[#F4F6F9]">
+              Si algo falla mañana, revisa esto
+            </h2>
+          </div>
+          {qNorm && (
+            <span className="font-mono text-[11.5px] text-[#8E97A6]">
+              {filteredFaqs.length} resultados
+            </span>
+          )}
         </div>
 
         <div className="divide-y divide-[#232730]">
-          {faqs.map((item) => (
-            <div key={item.q} className="py-3 first:pt-0 last:pb-0">
-              <div className="text-[13.5px] font-semibold text-[#F4F6F9]">{item.q}</div>
-              <p className="text-[13px] text-[#98A1B0] mt-1 leading-relaxed">{item.a}</p>
+          {filteredFaqs.length === 0 ? (
+            <div className="py-4 text-[13px] text-[#98A1B0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>No encontramos «{searchQuery}» en las preguntas frecuentes.</span>
+              <button
+                type="button"
+                onClick={() => onAskAgent(`Necesito ayuda con esto en TwoStock: ${searchQuery}`, 'guia')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-[#0B0D11] brand-gradient-bg self-start sm:self-center"
+              >
+                <Bot className="w-3.5 h-3.5" />
+                <span>Preguntar al Agente IA</span>
+              </button>
             </div>
-          ))}
+          ) : (
+            filteredFaqs.map((item) => (
+              <div key={item.q} className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="text-[13.5px] font-semibold text-[#F4F6F9]">{item.q}</div>
+                  <p className="text-[13px] text-[#98A1B0] mt-1 leading-relaxed">{item.a}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onAskAgent(`Tengo este problema: ${item.q}. Guíame paso a paso para resolverlo rápido.`, 'guia')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-medium text-[#33C6F4] bg-[#111215] border border-[#2C313C] hover:border-[#33C6F4] shrink-0 self-start"
+                >
+                  <Bot className="w-3 h-3" />
+                  <span>Guíame</span>
+                </button>
+              </div>
+            ))
+          )}
         </div>
       </section>
 

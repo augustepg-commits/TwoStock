@@ -339,7 +339,9 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     try {
       const w = localStorage.getItem('twostock_wizard_state_v1');
       if (w) wizardRaw = JSON.parse(w);
-      const ar = localStorage.getItem('twostock_auto_replies_v1');
+      const ar =
+        localStorage.getItem('twostock_auto_reply_cfg_v1') ||
+        localStorage.getItem('twostock_auto_replies_v1');
       if (ar) autoRepliesRaw = JSON.parse(ar);
     } catch {
       // Ignore storage read errors
@@ -395,7 +397,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
         localStorage.setItem('twostock_wizard_state_v1', JSON.stringify(obj.wizardState));
       }
       if (obj.autoRepliesConfig && typeof obj.autoRepliesConfig === 'object') {
-        localStorage.setItem('twostock_auto_replies_v1', JSON.stringify(obj.autoRepliesConfig));
+        localStorage.setItem('twostock_auto_reply_cfg_v1', JSON.stringify(obj.autoRepliesConfig));
       }
     } catch {
       // Ignore storage write errors

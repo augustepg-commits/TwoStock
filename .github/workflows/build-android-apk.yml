@@ -68,7 +68,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > twostock-release.jks
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 --decode > twostock-release.jks
+            if [ ! -s twostock-release.jks ]; then
+              echo "Error: el secret ANDROID_KEYSTORE_BASE64 no generó un archivo .jks válido"
+              exit 1
+            fi
             export KEYSTORE_FILE="$PWD/twostock-release.jks"
             export KEYSTORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
             export KEY_ALIAS="$ANDROID_KEY_ALIAS"

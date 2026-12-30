@@ -1,5 +1,6 @@
 export type NavSection =
   | 'resumen'
+  | 'agente_ia'
   | 'flujo'
   | 'cargar_pdf'
   | 'catalogo'
