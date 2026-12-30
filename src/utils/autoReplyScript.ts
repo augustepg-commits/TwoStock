@@ -9,6 +9,18 @@ export interface AutoReplyRule {
   respuesta: string;
 }
 
+export interface TrainingExample {
+  id: string;
+  pregunta: string;
+  respuestaDada: string;
+  reglaNombre: string;
+  calificacion: 'positiva' | 'negativa';
+  respuestaIdeal?: string;
+  omitirPregunta?: boolean;
+  nota?: string;
+  fecha: string;
+}
+
 export interface AutoReplyConfig {
   ubicacion: string;
   contacto: string;
@@ -25,6 +37,7 @@ export interface AutoReplyConfig {
   revisarAtrasados: boolean;
   maxDiasAtrasados: number;
   reglas: AutoReplyRule[];
+  entrenamiento?: TrainingExample[];
 }
 
 export const DEFAULT_AUTO_REPLY_CONFIG: AutoReplyConfig = {
@@ -226,6 +239,62 @@ function findCatalogMatchPreview(
   return bestHits >= 1 && bestScore >= 2 ? best : null;
 }
 
+const SIMILARITY_STOP_WORDS = new Set([
+  'hola', 'buen', 'buena', 'buenas', 'tardes', 'dias', 'noches', 'este', 'esta', 'esto',
+  'para', 'del', 'con', 'los', 'las', 'por', 'favor', 'una', 'uno', 'que', 'como', 'cuando',
+  'amigo', 'hermano', 'saludos', 'disculpe', 'disculpa', 'me', 'te', 'se', 'le', 'nos', 'mi',
+  'tu', 'su', 'el', 'la', 'un', 'de', 'en', 'al', 'es', 'son', 'muy', 'mas', 'hay', 'sin',
+]);
+
+function significantTokens(text: string): string[] {
+  return Array.from(
+    new Set(
+      normalizeText(text)
+        .replace(/[^a-z0-9 ]/g, ' ')
+        .split(' ')
+        .filter((w) => w.length >= 3 && !SIMILARITY_STOP_WORDS.has(w))
+    )
+  );
+}
+
+export function questionSimilarity(a: string, b: string): number {
+  const na = normalizeText(a);
+  const nb = normalizeText(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  const ta = significantTokens(na);
+  const tb = significantTokens(nb);
+  if (ta.length === 0 || tb.length === 0) return 0;
+  const setB = new Set(tb);
+  const common = ta.filter((w) => setB.has(w));
+  if (common.length === 0) return 0;
+  const minLen = Math.min(ta.length, tb.length);
+  if (common.length === 1) {
+    return minLen === 1 && ta.length === 1 && tb.length === 1 && common[0].length >= 4 ? 0.9 : 0;
+  }
+  return common.length / minLen;
+}
+
+export function findTrainingOverride(
+  message: string,
+  examples: TrainingExample[] | undefined
+): TrainingExample | null {
+  if (!examples || examples.length === 0) return null;
+  let best: TrainingExample | null = null;
+  let bestScore = 0;
+
+  for (const ex of examples) {
+    if (ex.calificacion !== 'negativa') continue;
+    if (!ex.omitirPregunta && !ex.respuestaIdeal?.trim()) continue;
+    const score = questionSimilarity(message, ex.pregunta);
+    if (score >= 0.65 && score > bestScore) {
+      bestScore = score;
+      best = ex;
+    }
+  }
+  return best;
+}
+
 export function evaluateAutoReplyPreview(
   message: string,
   config: AutoReplyConfig,
@@ -262,6 +331,25 @@ export function evaluateAutoReplyPreview(
       .replace(/\{horario\}/g, config.horario)
       .replace(/\{envios\}/g, config.envios)
       .replace(/\{precio_info\}/g, precioInfo);
+
+  // Check learned feedback overrides first (ignore rules & corrected replies)
+  const learned = findTrainingOverride(message, config.entrenamiento);
+  if (learned) {
+    if (learned.omitirPregunta) {
+      return {
+        ruleName: 'Omitido (aprendido de tu entrenamiento)',
+        reply: '',
+        matchedItem: null,
+      };
+    }
+    if (learned.respuestaIdeal?.trim()) {
+      return {
+        ruleName: 'Aprendido (corrección tuya)',
+        reply: applyVars(learned.respuestaIdeal.trim()),
+        matchedItem: match ? `${match.i} (${match.m})` : null,
+      };
+    }
+  }
 
   for (const rule of config.reglas) {
     if (!rule.activa) continue;
@@ -319,6 +407,21 @@ export function buildAutoReplyPythonScript(
           .filter(Boolean),
         respuesta: r.respuesta.trim(),
       })),
+    entrenamiento: {
+      correcciones: (config.entrenamiento || [])
+        .filter((e) => e.calificacion === 'negativa' && !e.omitirPregunta && Boolean(e.respuestaIdeal?.trim()))
+        .map((e) => ({
+          pregunta: e.pregunta.trim(),
+          respuesta: (e.respuestaIdeal || '').trim(),
+          nota: (e.nota || '').trim(),
+        })),
+      omitir: (config.entrenamiento || [])
+        .filter((e) => e.calificacion === 'negativa' && Boolean(e.omitirPregunta))
+        .map((e) => ({
+          pregunta: e.pregunta.trim(),
+          nota: (e.nota || '').trim(),
+        })),
+    },
   };
 
   const configB64 = toBase64Utf8(JSON.stringify(payload));
@@ -326,11 +429,13 @@ export function buildAutoReplyPythonScript(
 
   const pythonCode = `# -*- coding: utf-8 -*-
 """
-TwoStock · Bot de Auto-Respuestas para Facebook Marketplace (v1.6)
+TwoStock · Bot de Auto-Respuestas para Facebook Marketplace (v1.7)
 Responde automáticamente preguntas frecuentes (ubicación, precio, contacto,
-disponibilidad, envíos y horario) usando tus reglas y tu catálogo de TwoStock.
+disponibilidad, envíos y horario) usando tus reglas, catálogo y entrenamiento.
 
-Novedades v1.6:
+Novedades v1.7:
+  • Aplica tus correcciones de Entrenamiento (respuestas corregidas y mensajes a omitir).
+  • Guarda el texto exacto enviado en respuestas_fb_log.json para calificarlo en TwoStock.
   • Corrige el bucle en chats ya leídos (Messenger pone en negrita el nombre siempre).
   • Triple detección de mensajes propios: etiqueta de Messenger ("Tú enviaste"),
     color de burbuja y posición en la columna (evita responderte a ti mismo).
@@ -506,6 +611,68 @@ def buscar_en_catalogo(texto_consulta: str, contexto_titulo: str = "") -> dict |
     return mejor
 
 
+PALABRAS_RELLENO_SIM = {
+    "hola", "buen", "buena", "buenas", "tardes", "dias", "noches", "este", "esta", "esto",
+    "para", "del", "con", "los", "las", "por", "favor", "una", "uno", "que", "como", "cuando",
+    "amigo", "hermano", "saludos", "disculpe", "disculpa", "me", "te", "se", "le", "nos", "mi",
+    "tu", "su", "el", "la", "un", "de", "en", "al", "es", "son", "muy", "mas", "hay", "sin",
+}
+
+
+def tokens_relevantes(texto: str) -> list[str]:
+    return list(dict.fromkeys(
+        w for w in re.sub(r"[^a-z0-9 ]", " ", normalizar(texto)).split()
+        if len(w) >= 3 and w not in PALABRAS_RELLENO_SIM
+    ))
+
+
+def similitud_preguntas(a: str, b: str) -> float:
+    na = normalizar(a)
+    nb = normalizar(b)
+    if not na or not nb:
+        return 0.0
+    if na == nb:
+        return 1.0
+    ta = tokens_relevantes(na)
+    tb = set(tokens_relevantes(nb))
+    if not ta or not tb:
+        return 0.0
+    comunes = [w for w in ta if w in tb]
+    if not comunes:
+        return 0.0
+    min_len = min(len(ta), len(tb))
+    if len(comunes) == 1:
+        return 0.9 if (min_len == 1 and len(ta) == 1 and len(tb) == 1 and len(comunes[0]) >= 4) else 0.0
+    return len(comunes) / min_len
+
+
+def buscar_aprendizaje(mensaje_cliente: str) -> tuple[str, str]:
+    """Devuelve ('omitir', '') | ('corregida', respuesta) | ('', '')."""
+    ent = CONFIG.get("entrenamiento") or {}
+    mejor_tipo = ""
+    mejor_resp = ""
+    mejor_score = 0.0
+
+    for item in ent.get("omitir", []):
+        sc = similitud_preguntas(mensaje_cliente, str(item.get("pregunta") or ""))
+        if sc >= 0.65 and sc > mejor_score:
+            mejor_score = sc
+            mejor_tipo = "omitir"
+            mejor_resp = ""
+
+    for item in ent.get("correcciones", []):
+        resp = str(item.get("respuesta") or "").strip()
+        if not resp:
+            continue
+        sc = similitud_preguntas(mensaje_cliente, str(item.get("pregunta") or ""))
+        if sc >= 0.65 and sc > mejor_score:
+            mejor_score = sc
+            mejor_tipo = "corregida"
+            mejor_resp = resp
+
+    return mejor_tipo, mejor_resp
+
+
 def construir_respuesta(mensaje_cliente: str, titulo_chat: str = "") -> tuple[str, str, str]:
     norm = normalizar(mensaje_cliente)
     match = buscar_en_catalogo(mensaje_cliente, titulo_chat)
@@ -531,6 +698,12 @@ def construir_respuesta(mensaje_cliente: str, titulo_chat: str = "") -> tuple[st
             .replace("{envios}", CONFIG.get("envios", ""))
             .replace("{precio_info}", precio_info)
         )
+
+    tipo_apr, resp_apr = buscar_aprendizaje(mensaje_cliente)
+    if tipo_apr == "omitir":
+        return "Omitido (aprendizaje)", "", ""
+    if tipo_apr == "corregida" and resp_apr:
+        return "Aprendido (corrección)", aplicar_vars(resp_apr).strip(), matched_lbl
 
     regla_usada = "Respaldo"
     plantilla = CONFIG.get("mensaje_respaldo", "")
@@ -1748,6 +1921,19 @@ def main() -> None:
                     contexto_busqueda = f"{titulo_chat} {subtitulo}".strip()
 
                     regla, respuesta, matched_item = construir_respuesta(ultimo_msg, contexto_busqueda)
+                    if not respuesta:
+                        print(f"\\n⏭ Omitido por aprendizaje en '{titulo_chat or hilo_id}': {ultimo_msg[:80]}")
+                        log["respondidos"][clave] = {
+                            "hilo": hilo_id,
+                            "titulo": titulo_chat,
+                            "producto": subtitulo,
+                            "pregunta": ultimo_msg[:180],
+                            "regla": regla,
+                            "respuesta": "",
+                            "fecha": datetime.now().isoformat(timespec="seconds"),
+                        }
+                        guardar_log(log)
+                        continue
                     espera = random.uniform(float(CONFIG["pausa_min"]), float(CONFIG["pausa_max"]))
                     print(f"\\n💬 Mensaje en '{titulo_chat or hilo_id}': {ultimo_msg[:90]}")
                     if subtitulo:
@@ -1776,6 +1962,7 @@ def main() -> None:
                             "producto": subtitulo,
                             "pregunta": ultimo_msg[:180],
                             "regla": regla,
+                            "respuesta": respuesta[:400],
                             "fecha": datetime.now().isoformat(timespec="seconds"),
                         }
                         if not dry_run:

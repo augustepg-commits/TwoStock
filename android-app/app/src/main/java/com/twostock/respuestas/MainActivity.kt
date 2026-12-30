@@ -23,6 +23,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -547,8 +548,78 @@ class MainActivity : AppCompatActivity() {
                     textSize = 11f
                     setPadding(0, dp(2), 0, 0)
                 })
+                if (e.incoming.isNotBlank()) {
+                    val actionsRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                    actionsRow.addView(TextView(this).apply {
+                        text = "👍 Buena"
+                        setTextColor(emerald)
+                        textSize = 11.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(0, dp(2), dp(14), dp(2))
+                        setOnClickListener {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Marcada como positiva",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    })
+                    actionsRow.addView(TextView(this).apply {
+                        text = "👎 Corregir / Entrenar"
+                        setTextColor(amber)
+                        textSize = 11.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(0, dp(2), dp(8), dp(2))
+                        setOnClickListener {
+                            showCorrectionDialog(e.incoming)
+                        }
+                    })
+                    item.addView(actionsRow)
+                }
                 activityContainer.addView(item)
             }
         }
+    }
+
+    private fun showCorrectionDialog(question: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(4))
+        }
+        box.addView(TextView(this).apply {
+            text = "Pregunta: \"$question\""
+            setTextColor(textSecondary)
+            textSize = 12f
+            setPadding(0, 0, 0, dp(8))
+        })
+        val idealInput = EditText(this).apply {
+            hint = "Escribe la respuesta ideal..."
+            setTextColor(textPrimary)
+            setHintTextColor(Color.parseColor("#697386"))
+            minLines = 2
+            background = cardDrawable(bgInput, borderColor, 8)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        box.addView(idealInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Entrenar respuesta")
+            .setView(box)
+            .setPositiveButton("Guardar corrección") { _, _ ->
+                val ideal = idealInput.text.toString().trim()
+                if (ideal.isNotEmpty()) {
+                    ReplyStore.saveLocalFeedback(this, question, ideal, false)
+                    Toast.makeText(this, "Aprendido: se usará esta respuesta.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("No responder nunca") { _, _ ->
+                ReplyStore.saveLocalFeedback(this, question, "", true)
+                Toast.makeText(this, "Aprendido: se omitirán preguntas parecidas.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 }

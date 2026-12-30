@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Brain,
   Check,
   Copy,
   Download,
@@ -21,8 +22,10 @@ import {
   evaluateAutoReplyPreview,
   type AutoReplyConfig,
   type AutoReplyRule,
+  type TrainingExample,
 } from '../utils/autoReplyScript';
 import { AndroidAppPreview } from '../components/AndroidAppPreview';
+import { TrainingPanel } from '../components/TrainingPanel';
 
 const STORAGE_KEY = 'twostock_auto_reply_cfg_v1';
 const V15_MIGRATION_KEY = 'twostock_auto_reply_v15_migrated';
@@ -81,7 +84,7 @@ const PLACEHOLDER_CHIPS = ['{precio_info}', '{ubicacion}', '{contacto}', '{horar
 export const AutoRespuestasView: React.FC = () => {
   const { activeSnapshot, settings, notify } = useCatalog();
   const [config, setConfig] = useState<AutoReplyConfig>(() => loadSavedConfig());
-  const [mode, setMode] = useState<'pc' | 'android'>('pc');
+  const [mode, setMode] = useState<'pc' | 'entrenar' | 'android'>('pc');
   const [confirmReset, setConfirmReset] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [testMessage, setTestMessage] = useState('Hola, ¿dónde están ubicados y cuál es el precio del turbo?');
@@ -200,7 +203,7 @@ export const AutoRespuestasView: React.FC = () => {
       : [];
     const payload = {
       app: 'TwoStock Respuestas Android',
-      version: 1,
+      version: 2,
       exportadoEn: new Date().toISOString(),
       negocio: {
         ubicacion: config.ubicacion.trim(),
@@ -227,6 +230,21 @@ export const AutoRespuestasView: React.FC = () => {
           .filter(Boolean),
         respuesta: r.respuesta.trim(),
       })),
+      entrenamiento: {
+        correcciones: (config.entrenamiento || [])
+          .filter((e) => e.calificacion === 'negativa' && !e.omitirPregunta && Boolean(e.respuestaIdeal?.trim()))
+          .map((e) => ({
+            pregunta: e.pregunta.trim(),
+            respuesta: (e.respuestaIdeal || '').trim(),
+            nota: (e.nota || '').trim(),
+          })),
+        omitir: (config.entrenamiento || [])
+          .filter((e) => e.calificacion === 'negativa' && Boolean(e.omitirPregunta))
+          .map((e) => ({
+            pregunta: e.pregunta.trim(),
+            nota: (e.nota || '').trim(),
+          })),
+      },
       catalogo: compactCatalog,
     };
     downloadTextFile(
@@ -236,6 +254,12 @@ export const AutoRespuestasView: React.FC = () => {
     );
     notify('Descargado twostock_reglas_android.json', 'success');
   };
+
+  const handleUpdateExamples = (next: TrainingExample[]) => {
+    setConfig((prev) => ({ ...prev, entrenamiento: next }));
+  };
+
+  const trainedCount = (config.entrenamiento || []).length;
 
   return (
     <div className="space-y-6">
@@ -248,7 +272,9 @@ export const AutoRespuestasView: React.FC = () => {
           <p className="text-[13.5px] text-[#9BA5B5]">
             {mode === 'pc'
               ? 'Genera tu bot de Python para responder preguntas frecuentes de Marketplace (ubicación, precio, contacto, envíos y horario) con los precios de tu catálogo.'
-              : 'Explora cómo se vería la app móvil en Android respondiendo notificaciones de Messenger en segundo plano.'}
+              : mode === 'entrenar'
+                ? 'Califica las respuestas reales como positivas o negativas para entrenar al bot de PC y Android con tu propio criterio.'
+                : 'Explora cómo se vería la app móvil en Android respondiendo notificaciones de Messenger en segundo plano.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -289,7 +315,7 @@ export const AutoRespuestasView: React.FC = () => {
       </div>
 
       {/* Mode switcher */}
-      <div className="inline-flex p-1 rounded-xl bg-[#16181D] border border-[#282C35] gap-1">
+      <div className="inline-flex flex-wrap p-1 rounded-xl bg-[#16181D] border border-[#282C35] gap-1">
         <button
           type="button"
           onClick={() => setMode('pc')}
@@ -301,6 +327,18 @@ export const AutoRespuestasView: React.FC = () => {
         >
           <Monitor className="w-4 h-4 text-[#33C6F4]" />
           <span>Bot para PC (Python)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('entrenar')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+            mode === 'entrenar'
+              ? 'bg-[#232730] text-[#F4F6F9] border border-[#33C6F4]/40'
+              : 'text-[#8E97A6] hover:text-[#D2D7E0] border border-transparent'
+          }`}
+        >
+          <Brain className="w-4 h-4 text-[#33C6F4]" />
+          <span>Entrenamiento{trainedCount > 0 ? ` (${trainedCount})` : ''}</span>
         </button>
         <button
           type="button"
@@ -316,7 +354,15 @@ export const AutoRespuestasView: React.FC = () => {
         </button>
       </div>
 
-      {mode === 'android' ? (
+      {mode === 'entrenar' ? (
+        <TrainingPanel
+          config={config}
+          items={activeSnapshot.items}
+          factor={settings.factorVenta}
+          onUpdateExamples={handleUpdateExamples}
+          onNotify={notify}
+        />
+      ) : mode === 'android' ? (
         <AndroidAppPreview
           config={config}
           items={activeSnapshot.items}

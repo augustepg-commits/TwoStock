@@ -26,6 +26,12 @@ data class CatalogEntry(
     val existencia: Double
 )
 
+data class LearnedCorrection(
+    val pregunta: String,
+    val respuesta: String,
+    val omitir: Boolean
+)
+
 data class AppConfig(
     val ubicacion: String,
     val contacto: String,
@@ -39,7 +45,8 @@ data class AppConfig(
     val omitirAgradecimientosCortos: Boolean,
     val appsEscuchadas: Set<String>,
     val reglas: List<ReplyRule>,
-    val catalogo: List<CatalogEntry>
+    val catalogo: List<CatalogEntry>,
+    val aprendizaje: List<LearnedCorrection> = emptyList()
 )
 
 data class ReplyEvaluation(
@@ -66,6 +73,7 @@ object ReplyStore {
     private const val KEY_TIMESTAMPS_JSON = "sent_timestamps_json"
     private const val KEY_SENDER_COOLDOWNS = "sender_cooldowns_json"
     private const val KEY_RECENT_HASHES = "recent_hashes_json"
+    private const val KEY_LOCAL_TRAINING = "local_training_json"
 
     private const val DEFAULT_CONFIG_JSON = """
 {
@@ -154,11 +162,12 @@ object ReplyStore {
 
     fun loadConfig(ctx: Context): AppConfig {
         val raw = prefs(ctx).getString(KEY_CONFIG_JSON, null) ?: DEFAULT_CONFIG_JSON
-        return try {
+        val parsed = try {
             parseConfig(raw)
         } catch (_: Exception) {
             parseConfig(DEFAULT_CONFIG_JSON)
         }
+        return parsed.copy(aprendizaje = loadAllLearned(ctx, parsed.aprendizaje))
     }
 
     fun parseConfig(rawJson: String): AppConfig {
@@ -219,6 +228,28 @@ object ReplyStore {
             )
         }
 
+        val learned = mutableListOf<LearnedCorrection>()
+        val entObj = root.optJSONObject("entrenamiento")
+        if (entObj != null) {
+            val omitArr = entObj.optJSONArray("omitir")
+            if (omitArr != null) {
+                for (i in 0 until omitArr.length()) {
+                    val o = omitArr.optJSONObject(i) ?: continue
+                    val q = o.optString("pregunta", "").trim()
+                    if (q.isNotEmpty()) learned.add(LearnedCorrection(q, "", true))
+                }
+            }
+            val corrArr = entObj.optJSONArray("correcciones")
+            if (corrArr != null) {
+                for (i in 0 until corrArr.length()) {
+                    val o = corrArr.optJSONObject(i) ?: continue
+                    val q = o.optString("pregunta", "").trim()
+                    val r = o.optString("respuesta", "").trim()
+                    if (q.isNotEmpty() && r.isNotEmpty()) learned.add(LearnedCorrection(q, r, false))
+                }
+            }
+        }
+
         val pMin = seguridad.optInt("pausaMinSeg", 5).coerceAtLeast(1)
         val pMax = seguridad.optInt("pausaMaxSeg", 12).coerceAtLeast(pMin)
 
@@ -238,8 +269,44 @@ object ReplyStore {
             omitirAgradecimientosCortos = seguridad.optBoolean("omitirAgradecimientosCortos", true),
             appsEscuchadas = appsSet,
             reglas = rules,
-            catalogo = catalog
+            catalogo = catalog,
+            aprendizaje = learned
         )
+    }
+
+    fun saveLocalFeedback(ctx: Context, pregunta: String, respuestaIdeal: String, omitir: Boolean) {
+        val raw = prefs(ctx).getString(KEY_LOCAL_TRAINING, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        val next = JSONArray()
+        next.put(
+            JSONObject()
+                .put("pregunta", pregunta.trim())
+                .put("respuesta", if (omitir) "" else respuestaIdeal.trim())
+                .put("omitir", omitir)
+        )
+        for (i in 0 until minOf(arr.length(), 199)) {
+            next.put(arr.get(i))
+        }
+        prefs(ctx).edit().putString(KEY_LOCAL_TRAINING, next.toString()).apply()
+    }
+
+    fun loadAllLearned(ctx: Context, imported: List<LearnedCorrection>): List<LearnedCorrection> {
+        val localList = mutableListOf<LearnedCorrection>()
+        val raw = prefs(ctx).getString(KEY_LOCAL_TRAINING, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val q = o.optString("pregunta", "").trim()
+            if (q.isEmpty()) continue
+            localList.add(
+                LearnedCorrection(
+                    pregunta = q,
+                    respuesta = o.optString("respuesta", "").trim(),
+                    omitir = o.optBoolean("omitir", false)
+                )
+            )
+        }
+        return localList + imported
     }
 
     fun getRecentHourCount(ctx: Context): Int {
@@ -458,6 +525,46 @@ object ReplyEngine {
         return best
     }
 
+    private val SIM_STOP_WORDS = setOf(
+        "hola", "buen", "buena", "buenas", "tardes", "dias", "noches", "este", "esta", "esto",
+        "para", "del", "con", "los", "las", "por", "favor", "una", "uno", "que", "como", "cuando",
+        "amigo", "hermano", "saludos", "disculpe", "disculpa", "me", "te", "se", "le", "nos", "mi",
+        "tu", "su", "el", "la", "un", "de", "en", "al", "es", "son", "muy", "mas", "hay", "sin"
+    )
+
+    private fun questionSimilarity(a: String, b: String): Double {
+        val na = normalize(a)
+        val nb = normalize(b)
+        if (na.isEmpty() || nb.isEmpty()) return 0.0
+        if (na == nb) return 1.0
+        val ta = na.replace(Regex("[^a-z0-9 ]"), " ").split(" ")
+            .filter { it.length >= 3 && !SIM_STOP_WORDS.contains(it) }.distinct()
+        val tb = nb.replace(Regex("[^a-z0-9 ]"), " ").split(" ")
+            .filter { it.length >= 3 && !SIM_STOP_WORDS.contains(it) }.toSet()
+        if (ta.isEmpty() || tb.isEmpty()) return 0.0
+        val common = ta.filter { tb.contains(it) }
+        if (common.isEmpty()) return 0.0
+        val minLen = minOf(ta.size, tb.size)
+        if (common.size == 1) {
+            return if (minLen == 1 && ta.size == 1 && tb.size == 1 && common[0].length >= 4) 0.9 else 0.0
+        }
+        return common.size.toDouble() / minLen.toDouble()
+    }
+
+    private fun findLearnedOverride(message: String, learned: List<LearnedCorrection>): LearnedCorrection? {
+        var best: LearnedCorrection? = null
+        var bestScore = 0.0
+        for (item in learned) {
+            if (!item.omitir && item.respuesta.isBlank()) continue
+            val score = questionSimilarity(message, item.pregunta)
+            if (score >= 0.65 && score > bestScore) {
+                bestScore = score
+                best = item
+            }
+        }
+        return best
+    }
+
     fun evaluate(message: String, config: AppConfig): ReplyEvaluation {
         val norm = normalize(message)
         if (norm.isEmpty()) {
@@ -482,6 +589,20 @@ object ReplyEngine {
                 .replace("{horario}", config.horario)
                 .replace("{envios}", config.envios)
                 .replace("{precio_info}", precioInfo)
+        }
+
+        val learned = findLearnedOverride(message, config.aprendizaje)
+        if (learned != null) {
+            return if (learned.omitir) {
+                ReplyEvaluation("Omitido (aprendizaje)", "", true, null)
+            } else {
+                ReplyEvaluation(
+                    ruleName = "Aprendido (corrección)",
+                    reply = applyVars(learned.respuesta).trim(),
+                    skipped = false,
+                    matchedItem = match?.let { "${it.item} (${it.marca})" }
+                )
+            }
         }
 
         for (rule in config.reglas) {
