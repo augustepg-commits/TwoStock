@@ -581,13 +581,8 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(8) }
         }
         testCard.addView(input)
-        val simAppBtn = secondaryButton("Probar como: Messenger").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        simAppBtn.setOnClickListener {
+        lateinit var simAppBtn: Button
+        simAppBtn = secondaryButton("Probar como: Messenger") {
             val options = listOf<Pair<String?, String>>(
                 null to "Todas las apps",
                 "com.facebook.orca" to "Facebook Messenger",
@@ -602,6 +597,11 @@ class MainActivity : AppCompatActivity() {
                     simAppBtn.text = "Probar como: ${options[which].second}"
                 }
                 .show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
         }
         testCard.addView(simAppBtn)
         testResultText = TextView(this).apply {
