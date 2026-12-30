@@ -9,6 +9,8 @@ import {
   FolderKanban,
   Settings,
   BookOpen,
+  RefreshCw,
+  MessageSquareText,
   Menu,
   X,
 } from 'lucide-react';
@@ -30,6 +32,8 @@ const SECTION_META: Record<NavSection, { label: string; title: string }> = {
   comparador: { label: 'Comparador', title: 'Comparar listas' },
   exportar_json: { label: 'Scripts y bots', title: 'Scripts para fotos, carpetas y Facebook' },
   por_publicar: { label: 'Por publicar', title: 'Cola de publicaciones' },
+  script_renovar: { label: 'Script De Renovar', title: 'Script De Renovar' },
+  auto_respuestas: { label: 'Auto-Respuestas FB', title: 'Auto-Respuestas FB' },
   ajustes: { label: 'Ajustes', title: 'Configuración y listas guardadas' },
   guia: { label: 'Guía', title: 'Guía rápida de uso' },
 };
@@ -39,27 +43,34 @@ const NAV_GROUPS: {
   items: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[];
 }[] = [
   {
-    label: 'Principal',
+    label: 'Operación diaria',
     items: [
       { id: 'resumen', label: 'Inicio', icon: LayoutGrid },
       { id: 'flujo', label: 'Paso a paso', icon: ListChecks },
-      { id: 'catalogo', label: 'Catálogo', icon: Package },
-    ],
-  },
-  {
-    label: 'Herramientas',
-    items: [
-      { id: 'cargar_pdf', label: 'Cargar PDF', icon: FileUp },
-      { id: 'comparador', label: 'Comparador', icon: GitCompareArrows },
-      { id: 'exportar_json', label: 'Scripts y bots', icon: FileJson2 },
       { id: 'por_publicar', label: 'Por publicar', icon: FolderKanban },
     ],
   },
   {
-    label: 'Sistema',
+    label: 'Catálogo y cambios',
     items: [
-      { id: 'ajustes', label: 'Ajustes', icon: Settings },
-      { id: 'guia', label: 'Guía', icon: BookOpen },
+      { id: 'cargar_pdf', label: 'Cargar PDF', icon: FileUp },
+      { id: 'catalogo', label: 'Catálogo', icon: Package },
+      { id: 'comparador', label: 'Comparador', icon: GitCompareArrows },
+    ],
+  },
+  {
+    label: 'Bots y utilidades',
+    items: [
+      { id: 'exportar_json', label: 'Scripts y bots', icon: FileJson2 },
+      { id: 'auto_respuestas', label: 'Auto-Respuestas FB', icon: MessageSquareText },
+      { id: 'script_renovar', label: 'Script De Renovar', icon: RefreshCw },
+    ],
+  },
+  {
+    label: 'Sistema y manual',
+    items: [
+      { id: 'ajustes', label: 'Ajustes y respaldo', icon: Settings },
+      { id: 'guia', label: 'Manual paso a paso', icon: BookOpen },
     ],
   },
 ];

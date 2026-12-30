@@ -1,0 +1,195 @@
+package com.twostock.respuestas
+
+import android.app.Notification
+import android.app.RemoteInput
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import java.security.MessageDigest
+import kotlin.random.Random
+
+class MessengerReplyListenerService : NotificationListenerService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        if (!ReplyStore.isServiceActive(this)) return
+
+        val config = ReplyStore.loadConfig(this)
+        if (!config.appsEscuchadas.contains(sbn.packageName)) return
+
+        val notification = sbn.notification ?: return
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+
+        val (sender, incomingText) = extractSenderAndMessage(notification)
+        if (sender.isBlank() || incomingText.isBlank()) return
+        if (isSystemNotice(incomingText)) return
+
+        val replyAction = findReplyAction(notification) ?: return
+
+        val senderKey = ReplyEngine.normalize(sender)
+        val msgHash = sha1("$senderKey|${ReplyEngine.normalize(incomingText)}")
+
+        if (ReplyStore.wasRecentlyProcessed(this, msgHash)) return
+        ReplyStore.markHashProcessed(this, msgHash)
+
+        if (ReplyStore.getRecentHourCount(this) >= config.maxPorHora) {
+            ReplyStore.appendActivity(this, sender, incomingText, "", "Omitido (límite por hora)", true)
+            notifyUiUpdated()
+            return
+        }
+
+        if (ReplyStore.isSenderInCooldown(this, senderKey, config.cooldownChatSeg)) {
+            ReplyStore.appendActivity(this, sender, incomingText, "", "Omitido (enfriamiento)", true)
+            notifyUiUpdated()
+            return
+        }
+
+        val evaluation = ReplyEngine.evaluate(incomingText, config)
+        if (evaluation.skipped || evaluation.reply.isBlank()) {
+            ReplyStore.appendActivity(this, sender, incomingText, "", evaluation.ruleName, true)
+            notifyUiUpdated()
+            return
+        }
+
+        val delayMinMs = config.pausaMinSeg.coerceAtLeast(1) * 1000L
+        val delayMaxMs = config.pausaMaxSeg.coerceAtLeast(config.pausaMinSeg) * 1000L
+        val delayMs = if (delayMaxMs > delayMinMs) {
+            Random.nextLong(delayMinMs, delayMaxMs + 1L)
+        } else {
+            delayMinMs
+        }
+
+        handler.postDelayed({
+            if (!ReplyStore.isServiceActive(this)) return@postDelayed
+            if (ReplyStore.getRecentHourCount(this) >= config.maxPorHora) return@postDelayed
+            val sent = sendRemoteReply(replyAction, evaluation.reply)
+            if (sent) {
+                ReplyStore.recordSentTimestamp(this)
+                ReplyStore.markSenderCooldown(this, senderKey)
+                ReplyStore.appendActivity(
+                    this,
+                    sender,
+                    incomingText,
+                    evaluation.reply,
+                    evaluation.ruleName,
+                    false
+                )
+            } else {
+                ReplyStore.appendActivity(
+                    this,
+                    sender,
+                    incomingText,
+                    "",
+                    "Error al enviar vía notificación",
+                    true
+                )
+            }
+            notifyUiUpdated()
+        }, delayMs)
+    }
+
+    private fun extractSenderAndMessage(notification: Notification): Pair<String, String> {
+        val extras = notification.extras ?: return "" to ""
+        var sender = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        var text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        }
+
+        // Handle stacked MessagingStyle notifications by grabbing the very last message
+        @Suppress("DEPRECATION")
+        val rawMessages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        if (!rawMessages.isNullOrEmpty()) {
+            val lastBundle = rawMessages.last() as? Bundle
+            if (lastBundle != null) {
+                val msgText = lastBundle.getCharSequence("text")?.toString()?.trim().orEmpty()
+                val msgSender = lastBundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
+                if (msgText.isNotEmpty()) text = msgText
+                if (msgSender.isNotEmpty()) sender = msgSender
+            }
+        }
+
+        return sender to text
+    }
+
+    private fun findReplyAction(notification: Notification): Notification.Action? {
+        val actions = notification.actions ?: return null
+        val withInputs = actions.filter { !it.remoteInputs.isNullOrEmpty() && it.actionIntent != null }
+        if (withInputs.isEmpty()) return null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            withInputs.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY }
+                ?.let { return it }
+        }
+
+        withInputs.firstOrNull { action ->
+            val lbl = ReplyEngine.normalize(action.title?.toString().orEmpty())
+            lbl.contains("responder") || lbl.contains("reply")
+        }?.let { return it }
+
+        return withInputs.first()
+    }
+
+    private fun sendRemoteReply(action: Notification.Action, replyText: String): Boolean {
+        return try {
+            val remoteInputs = action.remoteInputs ?: return false
+            val replyIntent = Intent()
+            val resultsBundle = Bundle()
+            for (input in remoteInputs) {
+                resultsBundle.putCharSequence(input.resultKey, replyText)
+            }
+            RemoteInput.addResultsToIntent(remoteInputs, replyIntent, resultsBundle)
+            action.actionIntent.send(this, 0, replyIntent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isSystemNotice(text: String): Boolean {
+        val norm = ReplyEngine.normalize(text)
+        if (norm.isEmpty()) return true
+        val prefixes = listOf(
+            "enviaste un",
+            "tu:",
+            "you:",
+            "you sent",
+            "respondiste",
+            "you replied",
+            "activo ahora",
+            "active now",
+            "escribiendo",
+            "typing",
+            "llamada perdida",
+            "missed call",
+            "reacciono con",
+            "reacted with",
+            "le dio me gusta"
+        )
+        return prefixes.any { norm.startsWith(it) }
+    }
+
+    private fun sha1(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun notifyUiUpdated() {
+        sendBroadcast(Intent(ACTION_ACTIVITY_UPDATED).setPackage(packageName))
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_ACTIVITY_UPDATED = "com.twostock.respuestas.ACTIVITY_UPDATED"
+    }
+}

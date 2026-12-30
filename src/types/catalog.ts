@@ -6,6 +6,8 @@ export type NavSection =
   | 'comparador'
   | 'exportar_json'
   | 'por_publicar'
+  | 'script_renovar'
+  | 'auto_respuestas'
   | 'ajustes'
   | 'guia';
 

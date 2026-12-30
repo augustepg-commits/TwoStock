@@ -68,6 +68,8 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
   const [fbEstado, setFbEstado] = useState<'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado'>('Nuevo');
   const [fbUbicacion, setFbUbicacion] = useState<string>('');
   const [fbLimite, setFbLimite] = useState<number>(10);
+  const [fbPausarCada, setFbPausarCada] = useState<number>(0);
+  const [fbPausaTandaMin, setFbPausaTandaMin] = useState<number>(10);
   const [fbPausaMin, setFbPausaMin] = useState<number>(25);
   const [fbPausaMax, setFbPausaMax] = useState<number>(55);
   const [fbRedondear, setFbRedondear] = useState<boolean>(true);
@@ -159,6 +161,8 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
       ubicacion_fb: fbUbicacion,
       nota_publicacion: settings.notaPublicacion,
       limite_por_tanda: fbLimite,
+      pausar_cada: fbPausarCada,
+      pausa_tanda_min: fbPausaTandaMin,
       pausa_min_seg: fbPausaMin,
       pausa_max_seg: fbPausaMax,
       redondear_precio: fbRedondear,
@@ -174,6 +178,8 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
     fbEstado,
     fbUbicacion,
     fbLimite,
+    fbPausarCada,
+    fbPausaTandaMin,
     fbPausaMin,
     fbPausaMax,
     fbRedondear,
@@ -640,126 +646,219 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
               <div className="text-[12px] text-[#98A1B0] leading-relaxed">
                 Paso 5: guárdalo <span className="font-semibold text-[#F4F6F9]">dentro de <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/</span></span> y ejecútalo allí. Abre Facebook Marketplace con tu sesión guardada (sin guardar contraseñas) y evita duplicados en <span className="font-mono text-[#D2D7E0]">publicados_fb.json</span>.
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-[#8E97A6]">Modo de publicación</span>
-                  <select
-                    value={fbAutoPublicar ? 'auto' : 'manual'}
-                    onChange={(e) => setFbAutoPublicar(e.target.value === 'auto')}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
-                  >
-                    <option value="manual">Revisar antes de publicar</option>
-                    <option value="auto">Auto-publicar</option>
-                  </select>
-                </label>
+              <div className="bg-[#111215] border border-[#282C35] rounded-xl divide-y divide-[#232730]">
+                <div className="p-3.5 space-y-2.5">
+                  <div className="text-[11.5px] font-semibold text-[#E2E8F0]">
+                    1. Datos de cada publicación
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#9BA5B5]">Modo de publicación</span>
+                      <select
+                        value={fbAutoPublicar ? 'auto' : 'manual'}
+                        onChange={(e) => setFbAutoPublicar(e.target.value === 'auto')}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                      >
+                        <option value="auto">Auto-publicar</option>
+                        <option value="manual">Revisar antes de publicar</option>
+                      </select>
+                    </label>
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-[#8E97A6]">Precio a usar en FB</span>
-                  <select
-                    value={fbModoPrecio}
-                    onChange={(e) => setFbModoPrecio(e.target.value === 'costo' ? 'costo' : 'venta')}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
-                  >
-                    <option value="venta">Precio 1 Venta ($)</option>
-                    <option value="costo">Precio 1 Costo ($)</option>
-                  </select>
-                </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#9BA5B5]">Precio a usar en FB</span>
+                      <select
+                        value={fbModoPrecio}
+                        onChange={(e) => setFbModoPrecio(e.target.value === 'costo' ? 'costo' : 'venta')}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                      >
+                        <option value="venta">Precio 1 Venta ($)</option>
+                        <option value="costo">Precio 1 Costo ($)</option>
+                      </select>
+                    </label>
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-[#8E97A6]">Estado del artículo</span>
-                  <select
-                    value={fbEstado}
-                    onChange={(e) =>
-                      setFbEstado(e.target.value as 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado')
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
-                  >
-                    <option value="Nuevo">Nuevo</option>
-                    <option value="Usado - Como nuevo">Usado - Como nuevo</option>
-                    <option value="Usado - Buen estado">Usado - Buen estado</option>
-                  </select>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-[#8E97A6]">Límite por tanda</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={200}
-                    value={fbLimite}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      if (Number.isFinite(v) && v >= 1 && v <= 200) setFbLimite(v);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-[#8E97A6]">Categoría FB</span>
-                  <input
-                    type="text"
-                    value={fbCategoria}
-                    onChange={(e) => setFbCategoria(e.target.value)}
-                    placeholder="Autopartes y accesorios"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-[#8E97A6]">Ubicación (opcional)</span>
-                  <input
-                    type="text"
-                    value={fbUbicacion}
-                    onChange={(e) => setFbUbicacion(e.target.value)}
-                    placeholder="Ej. Caracas, Venezuela"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] text-[#F4F6F9] placeholder:text-[#5C6473]"
-                  />
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-[#8E97A6]">Pausa min (s)</span>
-                    <input
-                      type="number"
-                      min={5}
-                      max={300}
-                      value={fbPausaMin}
-                      onChange={(e) => {
-                        const v = parseInt(e.target.value, 10);
-                        if (Number.isFinite(v) && v >= 5) {
-                          setFbPausaMin(v);
-                          if (fbPausaMax < v + 5) setFbPausaMax(v + 5);
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#9BA5B5]">Estado del artículo</span>
+                      <select
+                        value={fbEstado}
+                        onChange={(e) =>
+                          setFbEstado(e.target.value as 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado')
                         }
-                      }}
-                      className="w-full px-2 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-[#8E97A6]">Pausa max (s)</span>
-                    <input
-                      type="number"
-                      min={10}
-                      max={600}
-                      value={fbPausaMax}
-                      onChange={(e) => {
-                        const v = parseInt(e.target.value, 10);
-                        if (Number.isFinite(v) && v >= fbPausaMin + 5) setFbPausaMax(v);
-                      }}
-                      className="w-full px-2 py-1.5 rounded-lg bg-[#111215] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
-                    />
-                  </label>
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                      >
+                        <option value="Nuevo">Nuevo</option>
+                        <option value="Usado - Como nuevo">Usado - Como nuevo</option>
+                        <option value="Usado - Buen estado">Usado - Buen estado</option>
+                      </select>
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#9BA5B5]">Categoría FB</span>
+                      <input
+                        type="text"
+                        value={fbCategoria}
+                        onChange={(e) => setFbCategoria(e.target.value)}
+                        placeholder="Autopartes y accesorios"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] text-[#F4F6F9]"
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#9BA5B5]">Ubicación (opcional)</span>
+                      <input
+                        type="text"
+                        value={fbUbicacion}
+                        onChange={(e) => setFbUbicacion(e.target.value)}
+                        placeholder="Ej. Caracas, Venezuela"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] text-[#F4F6F9] placeholder:text-[#5C6473]"
+                      />
+                    </label>
+
+                    <label className="flex items-end pb-1.5 gap-2 cursor-pointer text-[12px] text-[#D2D7E0]">
+                      <input
+                        type="checkbox"
+                        checked={fbRedondear}
+                        onChange={(e) => setFbRedondear(e.target.checked)}
+                        className="accent-[#33C6F4]"
+                      />
+                      <span>Redondear precio a entero</span>
+                    </label>
+                  </div>
                 </div>
 
-                <label className="flex items-end pb-1.5 gap-2 cursor-pointer text-[12px] text-[#D2D7E0]">
-                  <input
-                    type="checkbox"
-                    checked={fbRedondear}
-                    onChange={(e) => setFbRedondear(e.target.checked)}
-                    className="accent-[#33C6F4]"
-                  />
-                  <span>Redondear precio a entero</span>
-                </label>
+                <div className="p-3.5 space-y-3">
+                  <div className="text-[11.5px] font-semibold text-[#E2E8F0]">
+                    2. Ritmo y pausas (para evitar bloqueos)
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+                    <div className="space-y-1.5">
+                      <div className="text-[12px] font-medium text-[#F4F6F9]">
+                        Espera entre un anuncio y otro
+                      </div>
+                      <p className="text-[11px] text-[#8E97A6]">
+                        Pausa corta al azar en <strong className="text-[#D2D7E0]">segundos</strong>.
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block space-y-1">
+                          <span className="text-[10.5px] text-[#9BA5B5]">Mínimo (seg)</span>
+                          <input
+                            type="number"
+                            min={5}
+                            max={300}
+                            value={fbPausaMin}
+                            onChange={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              if (Number.isFinite(v) && v >= 5) {
+                                setFbPausaMin(v);
+                                if (fbPausaMax < v + 5) setFbPausaMax(v + 5);
+                              }
+                            }}
+                            className="w-full px-2 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[10.5px] text-[#9BA5B5]">Máximo (seg)</span>
+                          <input
+                            type="number"
+                            min={10}
+                            max={600}
+                            value={fbPausaMax}
+                            onChange={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              if (Number.isFinite(v) && v >= fbPausaMin + 5) setFbPausaMax(v);
+                            }}
+                            className="w-full px-2 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 lg:border-l lg:border-[#232730] lg:pl-3.5">
+                      <div className="text-[12px] font-medium text-[#F4F6F9]">
+                        Descanso largo por tandas
+                      </div>
+                      <p className="text-[11px] text-[#8E97A6]">
+                        Cada X anuncios, para unos <strong className="text-[#D2D7E0]">minutos</strong>.
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block space-y-1">
+                          <span className="text-[10.5px] text-[#9BA5B5]">Cada (anuncios)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={200}
+                            value={fbPausarCada}
+                            onChange={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              if (Number.isFinite(v) && v >= 0 && v <= 200) setFbPausarCada(v);
+                            }}
+                            className="w-full px-2 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[10.5px] text-[#9BA5B5]">Descanso (min)</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={240}
+                            value={fbPausaTandaMin}
+                            disabled={fbPausarCada <= 0}
+                            onChange={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              if (Number.isFinite(v) && v >= 1 && v <= 240) setFbPausaTandaMin(v);
+                            }}
+                            className="w-full px-2 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums disabled:opacity-45"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 lg:border-l lg:border-[#232730] lg:pl-3.5">
+                      <div className="text-[12px] font-medium text-[#F4F6F9]">
+                        Límite de esta sesión
+                      </div>
+                      <p className="text-[11px] text-[#8E97A6]">
+                        Pon <strong className="text-[#D2D7E0]">0</strong> para publicar todas.
+                      </p>
+                      <label className="block space-y-1">
+                        <span className="text-[10.5px] text-[#9BA5B5]">Total a publicar</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={fbLimite}
+                          onChange={(e) => {
+                            const v = parseInt(e.target.value, 10);
+                            if (Number.isFinite(v) && v >= 0 && v <= 500) setFbLimite(v);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] tabular-nums"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="text-[12px] text-[#C8D0DC] bg-[#16181D] border border-[#232730] rounded-lg px-3 py-2 leading-relaxed">
+                    <span className="text-[#33C6F4] font-semibold">Resumen: </span>
+                    Publicará{' '}
+                    <strong className="text-[#F4F6F9]">
+                      {fbLimite === 0 ? 'todas las pendientes' : `hasta ${fbLimite} anuncios`}
+                    </strong>
+                    , esperando entre{' '}
+                    <strong className="text-[#F4F6F9]">
+                      {fbPausaMin} y {fbPausaMax} segundos
+                    </strong>{' '}
+                    entre cada uno
+                    {fbPausarCada > 0 ? (
+                      <>
+                        , y cada{' '}
+                        <strong className="text-[#F4F6F9]">{fbPausarCada} anuncios</strong>{' '}
+                        descansará{' '}
+                        <strong className="text-[#F4F6F9]">{fbPausaTandaMin} min</strong> antes de seguir.
+                      </>
+                    ) : (
+                      <> (sin descansos largos automáticos).</>
+                    )}
+                  </div>
+                </div>
               </div>
               <div className="text-[11.5px] font-mono text-[#8E97A6] bg-[#111215] border border-[#232730] rounded-lg px-3 py-2 overflow-x-auto whitespace-nowrap">
                 <span className="text-[#33C6F4]">pip install playwright pillow &amp;&amp; playwright install chromium</span>
@@ -768,6 +867,13 @@ export const ExportarJsonView: React.FC<ExportarJsonViewProps> = ({
                 {'  →  '}
                 <span className="text-[#F4F6F9]">python {fbFilename}</span>
               </div>
+              <p className="text-[11.5px] text-[#9BA5B5]">
+                Botón flotante <span className="text-[#F4F6F9]">Pausar / Reanudar</span> en el navegador y comandos en consola:{' '}
+                <code className="font-mono text-[#33C6F4]">p</code>, <code className="font-mono text-[#33C6F4]">p 10</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">r</code>, <code className="font-mono text-[#33C6F4]">s</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">tanda 5</code>, <code className="font-mono text-[#33C6F4]">espera 10</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">limite 20</code>, <code className="font-mono text-[#33C6F4]">q</code>.
+              </p>
             </div>
           )}
 

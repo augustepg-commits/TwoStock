@@ -1,5 +1,6 @@
 import React, { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { CatalogProvider } from './context/CatalogContext';
+import { LiveSyncProvider } from './context/LiveSyncContext';
 import { AppShell } from './components/AppShell';
 import { ToastHost } from './components/ToastHost';
 import type { ExportOutputTab, NavSection } from './types/catalog';
@@ -11,6 +12,8 @@ const CatalogoView = lazy(() => import('./views/CatalogoView').then((m) => ({ de
 const ComparadorView = lazy(() => import('./views/ComparadorView').then((m) => ({ default: m.ComparadorView })));
 const ExportarJsonView = lazy(() => import('./views/ExportarJsonView').then((m) => ({ default: m.ExportarJsonView })));
 const PorPublicarView = lazy(() => import('./views/PorPublicarView').then((m) => ({ default: m.PorPublicarView })));
+const ScriptRenovarView = lazy(() => import('./views/ScriptRenovarView').then((m) => ({ default: m.ScriptRenovarView })));
+const AutoRespuestasView = lazy(() => import('./views/AutoRespuestasView').then((m) => ({ default: m.AutoRespuestasView })));
 const AjustesView = lazy(() => import('./views/AjustesView').then((m) => ({ default: m.AjustesView })));
 const GuiaView = lazy(() => import('./views/GuiaView').then((m) => ({ default: m.GuiaView })));
 
@@ -115,6 +118,8 @@ const TwoStockApp: React.FC = () => {
           />
         )}
         {section === 'por_publicar' && <PorPublicarView />}
+        {section === 'script_renovar' && <ScriptRenovarView />}
+        {section === 'auto_respuestas' && <AutoRespuestasView />}
         {section === 'ajustes' && <AjustesView />}
         {section === 'guia' && (
           <GuiaView onNavigate={setSection} onOpenWizardStep={handleOpenWizardStep} />
@@ -129,7 +134,9 @@ export default function App() {
   return (
     <AppErrorBoundary>
       <CatalogProvider>
-        <TwoStockApp />
+        <LiveSyncProvider>
+          <TwoStockApp />
+        </LiveSyncProvider>
       </CatalogProvider>
     </AppErrorBoundary>
   );

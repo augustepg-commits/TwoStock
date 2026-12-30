@@ -21,6 +21,7 @@ import {
 } from 'recharts';
 import type { ExportOutputTab, LastPublishedMarker, NavSection } from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
+import { LiveSyncPanel } from '../components/LiveSyncPanel';
 import { buildBrandStats, compareCatalogs, formatDateTimeEs } from '../utils/catalogUtils';
 
 interface ResumenViewProps {
@@ -315,6 +316,10 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             className="h-full rounded-full bg-gradient-to-r from-[#33C6F4] via-[#3E82F7] to-emerald-400 transition-transform duration-300 origin-left"
             style={{ transform: `scaleX(${Math.min(1, Math.max(0, totalPct / 100))})` }}
           />
+        </div>
+
+        <div className="pt-3 border-t border-[#232730]">
+          <LiveSyncPanel compact />
         </div>
       </section>
 

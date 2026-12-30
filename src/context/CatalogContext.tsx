@@ -72,6 +72,8 @@ interface CatalogContextValue {
   clearPublishedFromQueue: () => number;
   recalculateQueuePrices: (factor: number) => void;
   resetToReferenceData: () => void;
+  exportFullBackup: () => Record<string, unknown>;
+  importFullBackup: (raw: unknown) => { ok: boolean; error?: string };
   notify: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
 }
@@ -331,6 +333,76 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setLastPublished(null);
   }, []);
 
+  const exportFullBackup = useCallback((): Record<string, unknown> => {
+    let wizardRaw: unknown = null;
+    let autoRepliesRaw: unknown = null;
+    try {
+      const w = localStorage.getItem('twostock_wizard_state_v1');
+      if (w) wizardRaw = JSON.parse(w);
+      const ar = localStorage.getItem('twostock_auto_replies_v1');
+      if (ar) autoRepliesRaw = JSON.parse(ar);
+    } catch {
+      // Ignore storage read errors
+    }
+    return {
+      app: 'twostock-backup',
+      version: 1,
+      exportadoEn: new Date().toISOString(),
+      snapshots,
+      activeSnapshotId,
+      publishQueue,
+      settings,
+      publishedCodes: [...publishedCodes],
+      lastPublished,
+      wizardState: wizardRaw,
+      autoRepliesConfig: autoRepliesRaw,
+    };
+  }, [snapshots, activeSnapshotId, publishQueue, settings, publishedCodes, lastPublished]);
+
+  const importFullBackup = useCallback((raw: unknown): { ok: boolean; error?: string } => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, error: 'El archivo no es un respaldo válido de TwoStock.' };
+    }
+    const obj = raw as Record<string, unknown>;
+    if (!Array.isArray(obj.snapshots) || obj.snapshots.length === 0) {
+      return { ok: false, error: 'El respaldo no contiene listas de catálogo (snapshots).' };
+    }
+    const snaps = obj.snapshots as CatalogSnapshot[];
+    const nextActiveId =
+      typeof obj.activeSnapshotId === 'string' && snaps.some((s) => s.id === obj.activeSnapshotId)
+        ? obj.activeSnapshotId
+        : snaps[0].id;
+    setSnapshots(snaps);
+    setActiveSnapshotIdState(nextActiveId);
+    if (Array.isArray(obj.publishQueue)) {
+      setPublishQueue(obj.publishQueue as PublishQueueEntry[]);
+    }
+    if (obj.settings && typeof obj.settings === 'object') {
+      setSettings({ ...DEFAULT_SETTINGS, ...(obj.settings as Partial<AppSettings>) });
+    }
+    if (Array.isArray(obj.publishedCodes)) {
+      setPublishedCodes(
+        new Set(obj.publishedCodes.map((c) => String(c).trim().toUpperCase()).filter(Boolean))
+      );
+    }
+    if (obj.lastPublished && typeof obj.lastPublished === 'object') {
+      setLastPublished(obj.lastPublished as LastPublishedMarker);
+    } else {
+      setLastPublished(null);
+    }
+    try {
+      if (obj.wizardState && typeof obj.wizardState === 'object') {
+        localStorage.setItem('twostock_wizard_state_v1', JSON.stringify(obj.wizardState));
+      }
+      if (obj.autoRepliesConfig && typeof obj.autoRepliesConfig === 'object') {
+        localStorage.setItem('twostock_auto_replies_v1', JSON.stringify(obj.autoRepliesConfig));
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+    return { ok: true };
+  }, []);
+
   const activeSnapshot = useMemo(
     () => snapshots.find((s) => s.id === activeSnapshotId) ?? snapshots[0],
     [snapshots, activeSnapshotId]
@@ -457,6 +529,8 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     clearPublishedFromQueue,
     recalculateQueuePrices,
     resetToReferenceData,
+    exportFullBackup,
+    importFullBackup,
     notify,
     dismissToast,
   };

@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Trash2, RotateCcw, Calculator, Save, Download, Image as ImageIcon } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Trash2, RotateCcw, Calculator, Save, Download, Upload, Image as ImageIcon, ShieldCheck } from 'lucide-react';
 import { useCatalog } from '../context/CatalogContext';
-import { DEFAULT_NOTA_PUBLICACION, formatDateTimeEs } from '../utils/catalogUtils';
+import { DEFAULT_NOTA_PUBLICACION, downloadTextFile, formatDateTimeEs } from '../utils/catalogUtils';
 import fotoCierreMarauno from '../assets/images/foto_cierre_marauno.jpg';
 
 export const AjustesView: React.FC = () => {
@@ -12,13 +12,40 @@ export const AjustesView: React.FC = () => {
     snapshots,
     deleteSnapshot,
     resetToReferenceData,
+    exportFullBackup,
+    importFullBackup,
+    publishedCodes,
     notify,
   } = useCatalog();
 
+  const backupInputRef = useRef<HTMLInputElement>(null);
   const [factorDraft, setFactorDraft] = useState(String(settings.factorVenta));
   const [notaDraft, setNotaDraft] = useState(settings.notaPublicacion);
   const [carpetaDraft, setCarpetaDraft] = useState(settings.carpetaDestinoNombre);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleExportBackup = () => {
+    const data = exportFullBackup();
+    const fecha = new Date().toISOString().slice(0, 10);
+    const filename = `twostock_respaldo_${fecha}.json`;
+    downloadTextFile(filename, JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
+    notify(`Respaldo descargado: ${filename}`, 'success');
+  };
+
+  const handleImportBackup = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      const res = importFullBackup(parsed);
+      if (!res.ok) {
+        notify(res.error || 'No se pudo restaurar el respaldo.', 'error');
+        return;
+      }
+      notify('Respaldo completo restaurado (listas, progreso y ajustes)', 'success');
+    } catch {
+      notify('El archivo seleccionado no es un JSON válido.', 'error');
+    }
+  };
 
   useEffect(() => {
     setNotaDraft(settings.notaPublicacion);
@@ -187,6 +214,53 @@ export const AjustesView: React.FC = () => {
               </button>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Full Backup / Transfer PC */}
+      <section className="bg-[#16181D] border border-[#33C6F4]/30 rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-lg bg-[#111215] border border-[#282C35] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5 text-[#33C6F4]" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="font-display text-[16px] font-semibold text-[#F4F6F9]">
+              Respaldo completo (guardar copia o pasar a otra computadora)
+            </h2>
+            <p className="text-[12.5px] text-[#98A1B0] leading-relaxed">
+              Tus listas PDF, cola de fotos, progreso publicado ({publishedCodes.size} códigos), reglas de Auto-Respuestas y ajustes se guardan en este navegador. Descarga una copia semanal o antes de limpiar el historial.
+            </p>
+          </div>
+        </div>
+
+        <input
+          ref={backupInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            void handleImportBackup(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportBackup}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+          >
+            <Download className="w-4 h-4 stroke-[2.2]" />
+            <span>Descargar respaldo completo (.json)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => backupInputRef.current?.click()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4]"
+          >
+            <Upload className="w-4 h-4 text-[#33C6F4]" />
+            <span>Restaurar respaldo (.json)</span>
+          </button>
         </div>
       </section>
 

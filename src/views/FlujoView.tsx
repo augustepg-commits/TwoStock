@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   FileCode2,
   FileText,
   FileUp,
@@ -18,13 +19,25 @@ import {
   CheckCircle2,
   ListChecks,
   BookOpen,
+  Filter,
+  ImageOff,
+  ShieldCheck,
 } from 'lucide-react';
-import type { CatalogSnapshot, EnrichedCatalogJson, NavSection } from '../types/catalog';
+import type {
+  CatalogSnapshot,
+  EnrichedCatalogJson,
+  LastPublishedMarker,
+  NavSection,
+} from '../types/catalog';
 import { useCatalog } from '../context/CatalogContext';
+import { LiveSyncPanel } from '../components/LiveSyncPanel';
+import { PublishedLogCleaner } from '../components/PublishedLogCleaner';
 import { parseCatalogPdf } from '../utils/pdfParser';
 import {
   buildBrandStats,
   buildCarpetaUnificada,
+  buildCombinedPhotoOrganizerFilename,
+  buildCombinedPhotoOrganizerScript,
   buildExportFilename,
   buildExportJson,
   buildFacebookMarketplaceScript,
@@ -33,6 +46,7 @@ import {
   buildScraperFilename,
   buildScraperScript,
   buildUnavailableReportText,
+  buildWindowsLauncherBat,
   calcSalePrice,
   compareCatalogs,
   downloadTextFile,
@@ -53,17 +67,23 @@ interface WizardPersistedState {
   step: number;
   completed: number[];
   marca: string;
+  marcaMode?: 'MARCAS' | 'TODAS' | 'SOLO_NUEVOS' | 'SOLO_CAMBIOS';
+  selectedMarcas?: string[];
   fotosPorItem: number;
   fbAuto: boolean;
   fbAutoDefaultV2?: boolean;
+  fbMasterMode?: boolean;
   fbPriceMode: 'venta' | 'costo';
   fbCategoria: string;
   fbEstado: 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado';
   fbUbicacion: string;
   fbLimite: number;
+  fbPausarCada?: number;
+  fbPausaTandaMin?: number;
   fbPausaMin: number;
   fbPausaMax: number;
   fbRedondear: boolean;
+  fbFormatoTitulo?: 'marca_espacio' | 'sin_marca' | 'codigo';
 }
 
 const STEPS = [
@@ -94,6 +114,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     snapshots,
     settings,
     photosByCodigo,
+    publishedCodes,
+    setItemsPublished,
+    importPublishedCodes,
     setActiveSnapshotId,
     importSnapshot,
     importEnrichedJson,
@@ -113,17 +136,30 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   const [completed, setCompleted] = useState<number[]>(() =>
     Array.isArray(saved.completed) ? saved.completed : []
   );
-  const [marca, setMarca] = useState<string>(() => {
+  const [marcaMode, setMarcaMode] = useState<'MARCAS' | 'TODAS' | 'SOLO_NUEVOS' | 'SOLO_CAMBIOS'>(() => {
     if (
-      saved.marca &&
-      (saved.marca === 'TODAS' ||
-        saved.marca === 'SOLO_NUEVOS' ||
-        saved.marca === 'SOLO_CAMBIOS' ||
-        activeSnapshot.marcas.includes(saved.marca))
+      saved.marcaMode === 'TODAS' ||
+      saved.marcaMode === 'SOLO_NUEVOS' ||
+      saved.marcaMode === 'SOLO_CAMBIOS' ||
+      saved.marcaMode === 'MARCAS'
     ) {
+      return saved.marcaMode;
+    }
+    if (saved.marca === 'TODAS' || saved.marca === 'SOLO_NUEVOS' || saved.marca === 'SOLO_CAMBIOS') {
       return saved.marca;
     }
-    return activeSnapshot.marcas.includes('WABCO') ? 'WABCO' : activeSnapshot.marcas[0] ?? 'TODAS';
+    return 'MARCAS';
+  });
+  const [selectedMarcas, setSelectedMarcas] = useState<string[]>(() => {
+    if (Array.isArray(saved.selectedMarcas)) {
+      const valid = saved.selectedMarcas.filter((m) => activeSnapshot.marcas.includes(m));
+      if (valid.length > 0) return valid;
+    }
+    if (saved.marca && activeSnapshot.marcas.includes(saved.marca)) {
+      return [saved.marca];
+    }
+    const def = activeSnapshot.marcas.includes('WABCO') ? 'WABCO' : activeSnapshot.marcas[0];
+    return def ? [def] : [];
   });
   const [factor, setFactor] = useState<number>(settings.factorVenta);
   const [fotosPorItem, setFotosPorItem] = useState<number>(saved.fotosPorItem ?? 3);
@@ -142,6 +178,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 
   // Step 5 FB options
   const [fbAuto, setFbAuto] = useState<boolean>(saved.fbAutoDefaultV2 ? (saved.fbAuto ?? true) : true);
+  const [fbMasterMode, setFbMasterMode] = useState<boolean>(saved.fbMasterMode ?? true);
   const [fbPriceMode, setFbPriceMode] = useState<'venta' | 'costo'>(saved.fbPriceMode ?? 'venta');
   const [fbCategoria, setFbCategoria] = useState<string>(saved.fbCategoria ?? 'Autopartes y accesorios');
   const [fbEstado, setFbEstado] = useState<'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado'>(
@@ -149,9 +186,21 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   );
   const [fbUbicacion, setFbUbicacion] = useState<string>(saved.fbUbicacion ?? '');
   const [fbLimite, setFbLimite] = useState<number>(saved.fbLimite ?? 10);
+  const [fbPausarCada, setFbPausarCada] = useState<number>(saved.fbPausarCada ?? 0);
+  const [fbPausaTandaMin, setFbPausaTandaMin] = useState<number>(saved.fbPausaTandaMin ?? 10);
   const [fbPausaMin, setFbPausaMin] = useState<number>(saved.fbPausaMin ?? 25);
   const [fbPausaMax, setFbPausaMax] = useState<number>(saved.fbPausaMax ?? 55);
   const [fbRedondear, setFbRedondear] = useState<boolean>(saved.fbRedondear ?? true);
+  const [fbFormatoTitulo, setFbFormatoTitulo] = useState<'marca_espacio' | 'sin_marca' | 'codigo'>(
+    saved.fbFormatoTitulo ?? 'marca_espacio'
+  );
+  const fbLogInputRef = useRef<HTMLInputElement>(null);
+  const [confirmMarkSelection, setConfirmMarkSelection] = useState(false);
+
+  // Step 2 sub-filters (range & missing photos)
+  const [onlyWithoutPhotos, setOnlyWithoutPhotos] = useState(false);
+  const [rangeStart, setRangeStart] = useState('');
+  const [rangeEnd, setRangeEnd] = useState('');
 
   useEffect(() => {
     if (initialStep && initialStep >= 1 && initialStep <= 5) {
@@ -160,23 +209,34 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     }
   }, [initialStep, onClearInitialStep]);
 
+  const persistedMarcaToken = useMemo(() => {
+    if (marcaMode !== 'MARCAS') return marcaMode;
+    return selectedMarcas.length === 1 ? selectedMarcas[0] : 'TODAS';
+  }, [marcaMode, selectedMarcas]);
+
   useEffect(() => {
     try {
       const toSave: WizardPersistedState = {
         step,
         completed,
-        marca,
+        marca: persistedMarcaToken,
+        marcaMode,
+        selectedMarcas,
         fotosPorItem,
         fbAuto,
         fbAutoDefaultV2: true,
+        fbMasterMode,
         fbPriceMode,
         fbCategoria,
         fbEstado,
         fbUbicacion,
         fbLimite,
+        fbPausarCada,
+        fbPausaTandaMin,
         fbPausaMin,
         fbPausaMax,
         fbRedondear,
+        fbFormatoTitulo,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
     } catch {
@@ -185,17 +245,23 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   }, [
     step,
     completed,
-    marca,
+    persistedMarcaToken,
+    marcaMode,
+    selectedMarcas,
     fotosPorItem,
     fbAuto,
+    fbMasterMode,
     fbPriceMode,
     fbCategoria,
     fbEstado,
     fbUbicacion,
     fbLimite,
+    fbPausarCada,
+    fbPausaTandaMin,
     fbPausaMin,
     fbPausaMax,
     fbRedondear,
+    fbFormatoTitulo,
   ]);
 
   const markDone = (stepId: number) => {
@@ -206,6 +272,13 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     setStep(Math.max(1, Math.min(5, nextStep)));
   };
 
+  const toggleMarca = (target: string) => {
+    setMarcaMode('MARCAS');
+    setSelectedMarcas((prev) =>
+      prev.includes(target) ? prev.filter((m) => m !== target) : [...prev, target]
+    );
+  };
+
   const brandStats = useMemo(() => buildBrandStats(activeSnapshot.items), [activeSnapshot.items]);
 
   const wizardDiff = useMemo(() => {
@@ -213,19 +286,45 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     return compareCatalogs(previousSnapshot, activeSnapshot);
   }, [previousSnapshot, activeSnapshot]);
 
-  const isDiffMode = marca === 'SOLO_CAMBIOS' || marca === 'SOLO_NUEVOS';
-  const effectiveMarcaLabel =
-    marca === 'SOLO_NUEVOS' ? 'NUEVOS' : marca === 'SOLO_CAMBIOS' ? 'CAMBIOS' : marca;
-  const fbMarcaFilter = isDiffMode ? 'TODAS' : marca;
+  const activeSelectedMarcas = useMemo(
+    () => selectedMarcas.filter((m) => activeSnapshot.marcas.includes(m)),
+    [selectedMarcas, activeSnapshot.marcas]
+  );
 
-  const brandItems = useMemo(() => {
-    if (marca === 'SOLO_NUEVOS') {
+  const isDiffMode = marcaMode === 'SOLO_CAMBIOS' || marcaMode === 'SOLO_NUEVOS';
+  const effectiveMarcaLabel = useMemo(() => {
+    if (marcaMode === 'SOLO_NUEVOS') return 'NUEVOS';
+    if (marcaMode === 'SOLO_CAMBIOS') return 'CAMBIOS';
+    if (marcaMode === 'TODAS') return 'TODAS';
+    if (activeSelectedMarcas.length === 0) return 'NINGUNA';
+    if (activeSelectedMarcas.length === 1) return activeSelectedMarcas[0];
+    if (activeSelectedMarcas.length <= 3) return activeSelectedMarcas.join('_');
+    return `${activeSelectedMarcas.length}_MARCAS`;
+  }, [marcaMode, activeSelectedMarcas]);
+
+  const displayMarcaLabel = useMemo(() => {
+    if (marcaMode === 'SOLO_NUEVOS') return 'Solo nuevos y reingresos';
+    if (marcaMode === 'SOLO_CAMBIOS') return 'Solo cambios disponibles';
+    if (marcaMode === 'TODAS') return 'TODAS';
+    if (activeSelectedMarcas.length === 0) return 'Sin marcas seleccionadas';
+    if (activeSelectedMarcas.length <= 3) return activeSelectedMarcas.join(', ');
+    return `${activeSelectedMarcas.length} marcas (${activeSelectedMarcas.slice(0, 2).join(', ')} +${activeSelectedMarcas.length - 2})`;
+  }, [marcaMode, activeSelectedMarcas]);
+
+  const fbMarcaFilter = useMemo(() => {
+    if (isDiffMode || marcaMode === 'TODAS') return 'TODAS';
+    if (activeSelectedMarcas.length === 0) return 'TODAS';
+    return activeSelectedMarcas.join(',');
+  }, [isDiffMode, marcaMode, activeSelectedMarcas]);
+
+  const baseBrandItems = useMemo(() => {
+    if (marcaMode === 'SOLO_NUEVOS') {
       if (!wizardDiff) return [];
       return wizardDiff.entries
         .filter((e) => (e.status === 'nuevo' || e.status === 'reingreso') && e.next)
         .map((e) => e.next!);
     }
-    if (marca === 'SOLO_CAMBIOS') {
+    if (marcaMode === 'SOLO_CAMBIOS') {
       if (!wizardDiff) return [];
       return wizardDiff.entries
         .filter(
@@ -237,18 +336,144 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         )
         .map((e) => e.next!);
     }
-    if (marca === 'TODAS') return activeSnapshot.items;
-    return activeSnapshot.items.filter((i) => i.marca === marca);
-  }, [activeSnapshot.items, marca, wizardDiff]);
+    if (marcaMode === 'TODAS') return activeSnapshot.items;
+    const set = new Set(activeSelectedMarcas);
+    return activeSnapshot.items.filter((i) => set.has(i.marca));
+  }, [activeSnapshot.items, marcaMode, activeSelectedMarcas, wizardDiff]);
+
+  const indexedBaseItems = useMemo(
+    () =>
+      baseBrandItems.map((item, idx) => ({
+        item,
+        pos: idx + 1,
+        id: padId(idx + 1),
+        photoCount: photosByCodigo.get(item.codigo.trim().toUpperCase())?.length ?? 0,
+      })),
+    [baseBrandItems, photosByCodigo]
+  );
+
+  const missingPhotosInBaseCount = useMemo(
+    () => indexedBaseItems.filter((e) => e.photoCount === 0).length,
+    [indexedBaseItems]
+  );
+
+  const parsedRangeStart = rangeStart.trim() ? Math.max(1, parseInt(rangeStart, 10) || 1) : null;
+  const parsedRangeEnd = rangeEnd.trim() ? Math.max(1, parseInt(rangeEnd, 10) || indexedBaseItems.length) : null;
+  const hasRangeFilter = parsedRangeStart !== null || parsedRangeEnd !== null;
+  const hasSubFilter = onlyWithoutPhotos || hasRangeFilter;
+
+  const filteredEntries = useMemo(() => {
+    let list = indexedBaseItems;
+    if (parsedRangeStart !== null || parsedRangeEnd !== null) {
+      const start = parsedRangeStart ?? 1;
+      const end = parsedRangeEnd ?? indexedBaseItems.length;
+      const lo = Math.min(start, end);
+      const hi = Math.max(start, end);
+      list = list.filter((e) => e.pos >= lo && e.pos <= hi);
+    }
+    if (onlyWithoutPhotos) {
+      list = list.filter((e) => e.photoCount === 0);
+    }
+    return list;
+  }, [indexedBaseItems, parsedRangeStart, parsedRangeEnd, onlyWithoutPhotos]);
+
+  const brandItems = useMemo(() => filteredEntries.map((e) => e.item), [filteredEntries]);
+  const brandItemIds = useMemo(() => filteredEntries.map((e) => e.id), [filteredEntries]);
+  const currentSelectionCodes = useMemo(
+    () => new Set(brandItems.map((i) => i.codigo.trim().toUpperCase()).filter(Boolean)),
+    [brandItems]
+  );
 
   const unavailableInWizard = useMemo(() => {
     if (!wizardDiff) return [];
     return wizardDiff.entries.filter((e) => e.status === 'eliminado' || e.status === 'agotado');
   }, [wizardDiff]);
 
-  const itemsWithPhotosCount = useMemo(() => {
-    return brandItems.filter((i) => (photosByCodigo.get(i.codigo.trim().toUpperCase())?.length ?? 0) > 0).length;
-  }, [brandItems, photosByCodigo]);
+  const itemsMissingPhotos = useMemo(
+    () => filteredEntries.filter((e) => e.photoCount === 0),
+    [filteredEntries]
+  );
+
+  const itemsWithPhotosCount = filteredEntries.length - itemsMissingPhotos.length;
+
+  const subFilterLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (hasRangeFilter) {
+      const start = parsedRangeStart ?? 1;
+      const end = parsedRangeEnd ?? indexedBaseItems.length;
+      parts.push(`#${Math.min(start, end)}–#${Math.max(start, end)}`);
+    }
+    if (onlyWithoutPhotos) parts.push('solo sin fotos');
+    return parts.join(' · ');
+  }, [hasRangeFilter, parsedRangeStart, parsedRangeEnd, indexedBaseItems.length, onlyWithoutPhotos]);
+
+  const clearSubFilters = () => {
+    setOnlyWithoutPhotos(false);
+    setRangeStart('');
+    setRangeEnd('');
+  };
+
+  const brandPublishedCount = useMemo(() => {
+    let count = 0;
+    for (const item of brandItems) {
+      const key = item.codigo.trim().toUpperCase();
+      if (key && publishedCodes.has(key)) count += 1;
+    }
+    return count;
+  }, [brandItems, publishedCodes]);
+
+  const pendingBrandCount = Math.max(0, brandItems.length - brandPublishedCount);
+  const brandPublishedPct =
+    brandItems.length > 0 ? Math.round((brandPublishedCount / brandItems.length) * 100) : 0;
+
+  const handleImportFbLog = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text) as Record<
+        string,
+        { estado?: string; codigo?: string; marca?: string; titulo?: string; fecha?: string }
+      >;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        notify('El archivo no tiene el formato de publicados_fb.json.', 'warning');
+        return;
+      }
+      const codes: string[] = [];
+      let newest: LastPublishedMarker | null = null;
+      for (const entry of Object.values(data)) {
+        if (entry && entry.estado === 'publicado' && entry.codigo) {
+          codes.push(String(entry.codigo));
+          if (!newest || (entry.fecha && entry.fecha > newest.fecha)) {
+            newest = {
+              codigo: String(entry.codigo),
+              marca: String(entry.marca || ''),
+              item: String(entry.titulo || entry.codigo),
+              fecha: String(entry.fecha || new Date().toISOString()),
+            };
+          }
+        }
+      }
+      if (codes.length === 0) {
+        notify('No se encontraron registros con estado "publicado" en ese archivo.', 'warning');
+        return;
+      }
+      const imported = importPublishedCodes(codes, newest);
+      setConfirmMarkSelection(false);
+      notify(`Se sincronizaron ${imported} publicaciones desde ${file.name}`, 'success');
+    } catch {
+      notify('No se pudo leer publicados_fb.json. Verifica que sea JSON válido.', 'error');
+    }
+  };
+
+  const handleConfirmMarkSelectionPublished = () => {
+    const count = setItemsPublished(brandItems, true);
+    setConfirmMarkSelection(false);
+    if (count > 0) {
+      notify(`Se marcaron ${count} repuestos de "${displayMarcaLabel}" como publicados`, 'success');
+    }
+  };
 
   const exportPayload = useMemo(() => {
     return buildExportJson(brandItems, {
@@ -256,8 +481,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       factor_venta: factor,
       marca: effectiveMarcaLabel,
       photosByCodigo,
+      ids: hasSubFilter ? brandItemIds : undefined,
     });
-  }, [brandItems, activeSnapshot.fecha_catalogo, factor, effectiveMarcaLabel, photosByCodigo]);
+  }, [brandItems, brandItemIds, hasSubFilter, activeSnapshot.fecha_catalogo, factor, effectiveMarcaLabel, photosByCodigo]);
 
   const scraperScript = useMemo(() => {
     return buildScraperScript(brandItems, {
@@ -265,12 +491,36 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       factor_venta: factor,
       marca: effectiveMarcaLabel,
       fotos_por_item: fotosPorItem,
+      ids: hasSubFilter ? brandItemIds : undefined,
     });
-  }, [brandItems, activeSnapshot.fecha_catalogo, factor, effectiveMarcaLabel, fotosPorItem]);
+  }, [brandItems, brandItemIds, hasSubFilter, activeSnapshot.fecha_catalogo, factor, effectiveMarcaLabel, fotosPorItem]);
 
   const scraperFilename = buildScraperFilename(effectiveMarcaLabel);
   const jsonFilename = buildExportFilename(effectiveMarcaLabel);
   const pythonFilename = buildPythonFilename(effectiveMarcaLabel);
+  const combinedFilename = buildCombinedPhotoOrganizerFilename(effectiveMarcaLabel);
+
+  const combinedPayload = useMemo(() => {
+    return buildCombinedPhotoOrganizerScript(brandItems, {
+      fecha_catalogo: activeSnapshot.fecha_catalogo,
+      factor_venta: factor,
+      marca: effectiveMarcaLabel,
+      fotos_por_item: fotosPorItem,
+      carpeta_destino: settings.carpetaDestinoNombre,
+      nota_publicacion: settings.notaPublicacion,
+      ids: hasSubFilter ? brandItemIds : undefined,
+    });
+  }, [
+    brandItems,
+    brandItemIds,
+    hasSubFilter,
+    activeSnapshot.fecha_catalogo,
+    factor,
+    effectiveMarcaLabel,
+    fotosPorItem,
+    settings.carpetaDestinoNombre,
+    settings.notaPublicacion,
+  ]);
 
   const pythonPayload = useMemo(() => {
     return buildPythonScript(exportPayload, {
@@ -302,13 +552,18 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       ubicacion_fb: fbUbicacion,
       nota_publicacion: settings.notaPublicacion,
       limite_por_tanda: fbLimite,
+      pausar_cada: fbPausarCada,
+      pausa_tanda_min: fbPausaTandaMin,
       pausa_min_seg: fbPausaMin,
       pausa_max_seg: fbPausaMax,
       redondear_precio: fbRedondear,
       factor_venta: factor,
+      formato_titulo: fbFormatoTitulo,
+      maestro: fbMasterMode,
     });
   }, [
     fbMarcaFilter,
+    fbMasterMode,
     settings.carpetaDestinoNombre,
     settings.notaPublicacion,
     fbAuto,
@@ -317,19 +572,51 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     fbEstado,
     fbUbicacion,
     fbLimite,
+    fbPausarCada,
+    fbPausaTandaMin,
     fbPausaMin,
     fbPausaMax,
     fbRedondear,
+    fbFormatoTitulo,
     factor,
   ]);
 
+  const launcherPayload = useMemo(() => {
+    return buildWindowsLauncherBat({
+      combinedScript: combinedFilename,
+      step4Script: pythonFilename,
+      jsonFilename,
+      step5Script: fbPayload.filename,
+      autoReplyScript: 'bot_respuestas_fb.py',
+      carpetaDestino: settings.carpetaDestinoNombre,
+    });
+  }, [combinedFilename, pythonFilename, jsonFilename, fbPayload.filename, settings.carpetaDestinoNombre]);
+
   const copyText = async (text: string, id: string, message: string) => {
+    let ok = false;
     try {
       await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
       setCopiedId(id);
       notify(message, 'success');
       setTimeout(() => setCopiedId(null), 1800);
-    } catch {
+    } else {
       notify('No se pudo copiar automáticamente', 'warning');
     }
   };
@@ -358,7 +645,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       };
       importSnapshot(snap);
       if (result.marcas.length > 0) {
-        setMarca(result.marcas.includes('WABCO') ? 'WABCO' : result.marcas[0]);
+        const defMarca = result.marcas.includes('WABCO') ? 'WABCO' : result.marcas[0];
+        setMarcaMode('MARCAS');
+        setSelectedMarcas([defMarca]);
       }
       markDone(1);
       notify(`PDF cargado: ${snap.totalItems} repuestos en ${snap.marcas.length} marcas`, 'success');
@@ -416,7 +705,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       const res = await fetch(REFERENCE_WABCO_JSON_URL);
       const parsed = (await res.json()) as EnrichedCatalogJson;
       importEnrichedJson(parsed);
-      setMarca('WABCO');
+      setMarcaMode('MARCAS');
+      setSelectedMarcas(['WABCO']);
       markDone(3);
       notify('JSON WABCO de referencia cargado (13 con fotos)', 'success');
     } catch {
@@ -431,10 +721,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     notify('Progreso del asistente reiniciado', 'info');
   };
 
-  const sampleFolderPreview = brandItems.slice(0, 3).map((it, idx) => {
-    const id = padId(idx + 1);
-    const saleUsd = calcSalePrice(it.precio_1_dolares, factor);
-    return `${buildCarpetaUnificada(id, it.marca, it.item)} - $${saleUsd.toFixed(2)}`;
+  const sampleFolderPreview = filteredEntries.slice(0, 3).map((entry) => {
+    const saleUsd = calcSalePrice(entry.item.precio_1_dolares, factor);
+    return `${buildCarpetaUnificada(entry.id, entry.item.marca, entry.item.item)} - $${saleUsd.toFixed(2)}`;
   });
 
   const progressPct = Math.round((completed.length / STEPS.length) * 100);
@@ -659,10 +948,10 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
           <div className="space-y-5">
             <div>
               <h2 className="font-display text-[20px] font-bold text-[#F4F6F9]">
-                Paso 2 · Elige la marca y confirma la fórmula
+                Paso 2 · Elige una o varias marcas y confirma la fórmula
               </h2>
               <p className="text-[13.5px] text-[#98A1B0] mt-1">
-                Esta selección se usará automáticamente en los pasos 3, 4 y 5.
+                Puedes marcar varias marcas a la vez o elegir todas; esta selección se aplicará en los pasos 3, 4 y 5.
               </p>
             </div>
 
@@ -711,92 +1000,301 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <label className="block space-y-1.5 sm:col-span-2">
-                <span className="text-[12px] text-[#98A1B0]">¿Qué deseas procesar?</span>
-                <select
-                  value={marca}
-                  onChange={(e) => setMarca(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#111215] border border-[#282C35] text-[13.5px] text-[#F4F6F9] focus:outline-none focus:border-[#33C6F4]"
-                >
-                  {wizardDiff && (
-                    <>
-                      <option value="SOLO_NUEVOS">
-                        ★ SOLO NUEVOS Y REINGRESOS ({wizardDiff.nuevos + wizardDiff.reingresos} para publicar)
-                      </option>
-                      <option value="SOLO_CAMBIOS">
-                        ★ SOLO CAMBIOS DISPONIBLES (
-                        {
-                          wizardDiff.entries.filter(
-                            (e) =>
-                              e.status !== 'sin_cambios' &&
-                              e.status !== 'eliminado' &&
-                              e.status !== 'agotado'
-                          ).length
-                        }{' '}
-                        repuestos — excluye agotados)
-                      </option>
-                    </>
-                  )}
-                  <option value="TODAS">TODAS ({activeSnapshot.totalItems} repuestos)</option>
-                  {brandStats.map((b) => (
-                    <option key={b.marca} value={b.marca}>
-                      {b.marca} ({b.count} repuestos · prom. ${b.avgP1.toFixed(2)})
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div className="space-y-2 flex-1 min-w-0">
+                  <span className="text-[12px] text-[#98A1B0] block">¿Qué deseas procesar?</span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMarcaMode('MARCAS')}
+                      className={`px-3 py-2 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap ${
+                        marcaMode === 'MARCAS'
+                          ? 'bg-[#33C6F4]/15 border-[#33C6F4] text-[#F4F6F9]'
+                          : 'bg-[#111215] border-[#282C35] text-[#9BA5B5] hover:border-[#3E4554] hover:text-[#F4F6F9]'
+                      }`}
+                    >
+                      Elegir marcas ({activeSelectedMarcas.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMarcaMode('TODAS')}
+                      className={`px-3 py-2 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap ${
+                        marcaMode === 'TODAS'
+                          ? 'bg-[#33C6F4]/15 border-[#33C6F4] text-[#F4F6F9]'
+                          : 'bg-[#111215] border-[#282C35] text-[#9BA5B5] hover:border-[#3E4554] hover:text-[#F4F6F9]'
+                      }`}
+                    >
+                      Todas ({activeSnapshot.totalItems})
+                    </button>
+                    {wizardDiff && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setMarcaMode('SOLO_NUEVOS')}
+                          className={`px-3 py-2 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap ${
+                            marcaMode === 'SOLO_NUEVOS'
+                              ? 'bg-[#33C6F4]/15 border-[#33C6F4] text-[#F4F6F9]'
+                              : 'bg-[#111215] border-[#282C35] text-[#9BA5B5] hover:border-[#3E4554] hover:text-[#F4F6F9]'
+                          }`}
+                        >
+                          ★ Solo nuevos ({wizardDiff.nuevos + wizardDiff.reingresos})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMarcaMode('SOLO_CAMBIOS')}
+                          className={`px-3 py-2 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap ${
+                            marcaMode === 'SOLO_CAMBIOS'
+                              ? 'bg-[#33C6F4]/15 border-[#33C6F4] text-[#F4F6F9]'
+                              : 'bg-[#111215] border-[#282C35] text-[#9BA5B5] hover:border-[#3E4554] hover:text-[#F4F6F9]'
+                          }`}
+                        >
+                          ★ Solo cambios (
+                          {
+                            wizardDiff.entries.filter(
+                              (e) =>
+                                e.status !== 'sin_cambios' &&
+                                e.status !== 'eliminado' &&
+                                e.status !== 'agotado'
+                            ).length
+                          }
+                          )
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-              <label className="block space-y-1.5">
-                <span className="text-[12px] text-[#98A1B0]">Factor de venta</span>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="0.5"
-                  max="10"
-                  value={factor}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.1) {
-                      setFactor(v);
-                      updateSettings({ factorVenta: v });
-                    }
-                  }}
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#111215] border border-[#282C35] text-[#33C6F4] font-mono text-[14px] tabular-nums focus:outline-none focus:border-[#33C6F4]"
-                />
-              </label>
+                <label className="block space-y-1.5 sm:w-44 shrink-0">
+                  <span className="text-[12px] text-[#98A1B0]">Factor de venta</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.5"
+                    max="10"
+                    value={factor}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      if (Number.isFinite(v) && v >= 0.1) {
+                        setFactor(v);
+                        updateSettings({ factorVenta: v });
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-[#111215] border border-[#282C35] text-[#33C6F4] font-mono text-[14px] tabular-nums focus:outline-none focus:border-[#33C6F4]"
+                  />
+                </label>
+              </div>
+
+              {marcaMode === 'MARCAS' && (
+                <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <span className="text-[#9BA5B5]">
+                      Seleccionadas:{' '}
+                      <strong className="text-[#F4F6F9]">{displayMarcaLabel}</strong>
+                      {' · '}
+                      <span className="font-mono text-[#33C6F4] tabular-nums">{brandItems.length}</span>{' '}
+                      repuestos
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMarcas(brandStats.map((b) => b.marca))}
+                        className="px-2.5 py-1 rounded-md text-[11.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4]/60"
+                      >
+                        Marcar todas
+                      </button>
+                      <button
+                        type="button"
+                        disabled={activeSelectedMarcas.length === 0}
+                        onClick={() => setSelectedMarcas([])}
+                        className="px-2.5 py-1 rounded-md text-[11.5px] font-medium text-[#9BA5B5] bg-[#1B1E24] border border-[#2C313C] hover:text-[#F4F6F9] disabled:opacity-40"
+                      >
+                        Limpiar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[260px] overflow-y-auto pr-1">
+                    {brandStats.map((b) => {
+                      const checked = activeSelectedMarcas.includes(b.marca);
+                      return (
+                        <button
+                          key={b.marca}
+                          type="button"
+                          onClick={() => toggleMarca(b.marca)}
+                          aria-pressed={checked}
+                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg border text-left transition-colors ${
+                            checked
+                              ? 'bg-[#33C6F4]/12 border-[#33C6F4]/70 text-[#F4F6F9]'
+                              : 'bg-[#16181D] border-[#262A34] text-[#C8D0DC] hover:border-[#3E4554]'
+                          }`}
+                        >
+                          <span
+                            className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                              checked
+                                ? 'bg-[#33C6F4] border-[#33C6F4] text-[#0B0D11]'
+                                : 'border-[#434B5C] bg-[#111215]'
+                            }`}
+                          >
+                            {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[12.5px] font-semibold truncate">{b.marca}</span>
+                            <span className="block text-[11px] font-mono text-[#8E97A6] tabular-nums">
+                              {b.count} ítems · prom. ${b.avgP1.toFixed(2)}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeSelectedMarcas.length === 0 && (
+                    <p className="text-[12px] text-amber-300">
+                      Selecciona al menos una marca para continuar al Paso 3.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
+
+            {/* Recorte opcional de tanda (rango o solo sin fotos) */}
+            {baseBrandItems.length > 0 && (
+              <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#F4F6F9]">
+                    <Filter className="w-4 h-4 text-[#33C6F4]" />
+                    <span>Recortar tanda (opcional — conserva el número original)</span>
+                  </div>
+                  <div className="text-[12px] font-mono tabular-nums text-[#9BA5B5]">
+                    <span className="text-[#33C6F4] font-semibold">{brandItems.length}</span> de {baseBrandItems.length} ítems en esta tanda
+                    {missingPhotosInBaseCount > 0 && (
+                      <span className="text-amber-300"> · {missingPhotosInBaseCount} sin fotos</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="inline-flex items-center gap-1.5 text-[12px] text-[#9BA5B5]">
+                    <span>Del #</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={baseBrandItems.length}
+                      value={rangeStart}
+                      onChange={(e) => setRangeStart(e.target.value)}
+                      placeholder="1"
+                      className="w-16 px-2 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] placeholder:text-[#5C6473] tabular-nums focus:outline-none focus:border-[#33C6F4]"
+                    />
+                    <span>al #</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={baseBrandItems.length}
+                      value={rangeEnd}
+                      onChange={(e) => setRangeEnd(e.target.value)}
+                      placeholder={String(baseBrandItems.length)}
+                      className="w-16 px-2 py-1.5 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12px] font-mono text-[#F4F6F9] placeholder:text-[#5C6473] tabular-nums focus:outline-none focus:border-[#33C6F4]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setOnlyWithoutPhotos((v) => !v)}
+                    aria-pressed={onlyWithoutPhotos}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors ${
+                      onlyWithoutPhotos
+                        ? 'bg-amber-500/15 border-amber-400/70 text-amber-200'
+                        : 'bg-[#16181D] border-[#2C313C] text-[#C8D0DC] hover:border-amber-400/50'
+                    }`}
+                  >
+                    <ImageOff className="w-3.5 h-3.5" />
+                    <span>Solo sin fotos ({missingPhotosInBaseCount})</span>
+                  </button>
+
+                  {hasSubFilter && (
+                    <button
+                      type="button"
+                      onClick={clearSubFilters}
+                      className="px-2.5 py-1.5 rounded-lg text-[12px] text-[#9BA5B5] bg-[#1B1E24] border border-[#2C313C] hover:text-[#F4F6F9]"
+                    >
+                      Quitar filtro
+                    </button>
+                  )}
+                </div>
+
+                {hasSubFilter && (
+                  <p className="text-[11.5px] text-[#8E97A6]">
+                    Ejemplo: si antes te fallaron las publicaciones <span className="font-mono text-[#D2D7E0]">297 al 327</span>, escribe <span className="font-mono text-[#D2D7E0]">297</span> y <span className="font-mono text-[#D2D7E0]">327</span>. Los Pasos 3 y 4 conservarán esos mismos números de carpeta.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="overflow-x-auto rounded-xl border border-[#282C35] bg-[#111215]">
               <table className="w-full text-left border-collapse text-[12.5px]">
                 <thead>
                   <tr className="border-b border-[#232730] text-[11px] uppercase tracking-wider text-[#7D8798] bg-[#1B1E24]">
-                    <th className="py-2.5 px-3.5 font-medium">Código</th>
+                    <th className="py-2.5 px-3 font-medium">#</th>
+                    <th className="py-2.5 px-3 font-medium">Código</th>
+                    {(marcaMode !== 'MARCAS' || activeSelectedMarcas.length > 1) && (
+                      <th className="py-2.5 px-3 font-medium">Marca</th>
+                    )}
                     <th className="py-2.5 px-3 font-medium">Producto</th>
+                    <th className="py-2.5 px-3 font-medium text-right">Fotos</th>
                     <th className="py-2.5 px-3 font-medium text-right">Precio 1 ($)</th>
                     <th className="py-2.5 px-3.5 font-medium text-right">Venta (×{factor.toFixed(2)})</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1D2129]">
-                  {brandItems.slice(0, 6).map((it) => (
-                    <tr key={`${it.itemNumber}-${it.codigo}`}>
-                      <td className="py-2.5 px-3.5 font-mono text-[#D2D7E0] whitespace-nowrap">
-                        {it.codigo}
-                      </td>
-                      <td className="py-2.5 px-3 text-[#F4F6F9]">{it.item}</td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[#98A1B0] tabular-nums whitespace-nowrap">
-                        {formatMoney(it.precio_1_dolares, '$')}
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-emerald-400 tabular-nums whitespace-nowrap">
-                        {formatMoney(calcSalePrice(it.precio_1_dolares, factor), '$')}
+                  {filteredEntries.slice(0, 6).map((entry) => {
+                    const it = entry.item;
+                    return (
+                      <tr key={`${entry.id}-${it.codigo}`}>
+                        <td className="py-2.5 px-3 font-mono text-[#7D8798] tabular-nums whitespace-nowrap">
+                          {entry.id}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[#D2D7E0] whitespace-nowrap">
+                          {it.codigo}
+                        </td>
+                        {(marcaMode !== 'MARCAS' || activeSelectedMarcas.length > 1) && (
+                          <td className="py-2.5 px-3 text-[#33C6F4] text-[11.5px] font-medium whitespace-nowrap">
+                            {it.marca}
+                          </td>
+                        )}
+                        <td className="py-2.5 px-3 text-[#F4F6F9]">{it.item}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-[11.5px] tabular-nums whitespace-nowrap">
+                          {entry.photoCount > 0 ? (
+                            <span className="text-emerald-400">{entry.photoCount}</span>
+                          ) : (
+                            <span className="text-amber-300">0</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-[#98A1B0] tabular-nums whitespace-nowrap">
+                          {formatMoney(it.precio_1_dolares, '$')}
+                        </td>
+                        <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-emerald-400 tabular-nums whitespace-nowrap">
+                          {formatMoney(calcSalePrice(it.precio_1_dolares, factor), '$')}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredEntries.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={marcaMode !== 'MARCAS' || activeSelectedMarcas.length > 1 ? 7 : 6}
+                        className="py-6 px-3.5 text-center text-[#8E97A6]"
+                      >
+                        No hay repuestos en la selección o filtro actual.
                       </td>
                     </tr>
-                  ))}
+                  )}
                 </tbody>
               </table>
-              {brandItems.length > 6 && (
+              {filteredEntries.length > 6 && (
                 <div className="px-3.5 py-2 border-t border-[#232730] text-[11.5px] text-[#7D8798]">
-                  Mostrando 6 de {brandItems.length} repuestos de {effectiveMarcaLabel}.
+                  Mostrando 6 de {filteredEntries.length} repuestos ({displayMarcaLabel}
+                  {subFilterLabel ? ` · ${subFilterLabel}` : ''}).
                 </div>
               )}
             </div>
@@ -808,11 +1306,110 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
           <div className="space-y-5">
             <div>
               <h2 className="font-display text-[20px] font-bold text-[#F4F6F9]">
-                Paso 3 · Extrae las fotos de Mercado Libre
+                Paso 3 · Extrae las fotos HD de Mercado Libre
               </h2>
               <p className="text-[13.5px] text-[#98A1B0] mt-1">
-                Copia o descarga el script para <strong className="text-[#F4F6F9]">{effectiveMarcaLabel}</strong> ({brandItems.length} ítems), ejecútalo en la consola de Mercado Libre y vuelve a subir el JSON descargado.
+                Copia o descarga el script para <strong className="text-[#F4F6F9]">{displayMarcaLabel}</strong>
+                {subFilterLabel ? (
+                  <span className="text-[#33C6F4] font-mono text-[12.5px]"> ({subFilterLabel})</span>
+                ) : null}{' '}
+                ({brandItems.length} ítems), ejecútalo en la consola de Mercado Libre y vuelve a subir el JSON descargado.
               </p>
+            </div>
+
+            {hasSubFilter && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#141A24] border border-[#33C6F4]/35 rounded-lg px-3.5 py-2 text-[12px] text-[#C8D0DC]">
+                <span>
+                  Filtro activo: <strong className="text-[#33C6F4]">{subFilterLabel}</strong> · El script solo buscará estos{' '}
+                  <strong className="text-[#F4F6F9]">{brandItems.length}</strong> repuestos conservando su número original.
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSubFilters}
+                  className="text-[11.5px] text-[#33C6F4] hover:underline shrink-0"
+                >
+                  Quitar filtro
+                </button>
+              </div>
+            )}
+
+            {/* Atajo Todo-en-Uno Python (sin F12) */}
+            <div className="bg-[#121922] border border-[#33C6F4]/40 rounded-xl p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-[#F4F6F9]">
+                    <Terminal className="w-4 h-4 text-[#33C6F4]" />
+                    <span>Opción rápida (sin F12): Script Python Todo-en-Uno (Paso 3 + 4)</span>
+                  </div>
+                  <p className="text-[12px] text-[#9BA5B5]">
+                    Ahora busca fotos directo en la web <strong className="text-[#F4F6F9]">sin login ni captcha de Mercado Libre</strong>, crea todas las carpetas, genera <span className="font-mono text-[#D2D7E0]">{jsonFilename}</span> y arma <span className="font-mono text-[#D2D7E0]">revisar_fotos.html</span> en una sola corrida.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadTextFile(combinedPayload.filename, combinedPayload.pythonCode, 'text/x-python;charset=utf-8');
+                    markDone(3);
+                    markDone(4);
+                    notify(`Descargado ${combinedPayload.filename} (${combinedPayload.count} ítems)`, 'success');
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 shrink-0 self-start sm:self-center"
+                >
+                  <Download className="w-4 h-4 stroke-[2.3]" />
+                  <span>Descargar {combinedPayload.filename}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[12px]">
+                <div className="flex items-center justify-between gap-2 bg-[#16181D] border border-[#2C313C] rounded-lg px-3 py-2">
+                  <div className="min-w-0">
+                    <span className="text-[10.5px] text-emerald-300 block">Normal (directo sin captcha):</span>
+                    <code className="font-mono text-emerald-400 break-all">
+                      python {combinedPayload.filename}
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(`python ${combinedPayload.filename}`, 'cmd34', 'Comando copiado')}
+                    className="text-[#8E97A6] hover:text-[#33C6F4] shrink-0"
+                    aria-label="Copiar comando todo-en-uno"
+                  >
+                    {copiedId === 'cmd34' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-[#16181D] border border-[#2C313C] rounded-lg px-3 py-2">
+                  <div className="min-w-0">
+                    <span className="text-[10.5px] text-[#8E97A6] block">Solo carpetas que quedaron en 0:</span>
+                    <code className="font-mono text-[#33C6F4] break-all">
+                      python {combinedPayload.filename} --solo-sin-fotos
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(`python ${combinedPayload.filename} --solo-sin-fotos`, 'cmd34_sf', 'Comando copiado')}
+                    className="text-[#8E97A6] hover:text-[#33C6F4] shrink-0"
+                    aria-label="Copiar comando solo sin fotos"
+                  >
+                    {copiedId === 'cmd34_sf' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-[#16181D] border border-[#2C313C] rounded-lg px-3 py-2">
+                  <div className="min-w-0">
+                    <span className="text-[10.5px] text-[#8E97A6] block">Reemplazar todas las fotos en HD:</span>
+                    <code className="font-mono text-[#D2D7E0] break-all">
+                      python {combinedPayload.filename} --reemplazar-fotos
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(`python ${combinedPayload.filename} --reemplazar-fotos`, 'cmd34_rep', 'Comando copiado')}
+                    className="text-[#8E97A6] hover:text-[#33C6F4] shrink-0"
+                    aria-label="Copiar comando reemplazar fotos"
+                  >
+                    {copiedId === 'cmd34_rep' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -820,7 +1417,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[#F4F6F9]">
                     <FileCode2 className="w-4 h-4 text-[#33C6F4]" />
-                    <span>3A. Ejecutar script JS</span>
+                    <span>3A. Método clásico (JS en navegador)</span>
                   </div>
                   <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#98A1B0]">
                     <span>Fotos/ítem:</span>
@@ -850,32 +1447,63 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                   </li>
                 </ol>
 
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
+                <div className="space-y-2 pt-1">
+                  <a
+                    href="https://listado.mercadolibre.com.ve/compra#D[A:compra]"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     onClick={() =>
-                      void copyText(scraperScript, 'js', `Script JS copiado (${brandItems.length} ítems)`)
+                      void copyText(
+                        scraperScript,
+                        'js_open',
+                        `Script copiado (${brandItems.length} ítems) — pega en F12 → Console`
+                      )
                     }
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 transition-opacity whitespace-nowrap"
                   >
-                    {copiedId === 'js' ? (
+                    {copiedId === 'js_open' ? (
                       <Check className="w-4 h-4 stroke-[2.5]" />
                     ) : (
-                      <Copy className="w-4 h-4 stroke-[2.3]" />
+                      <ExternalLink className="w-4 h-4 stroke-[2.3]" />
                     )}
-                    <span>{copiedId === 'js' ? 'Copiado' : 'Copiar script JS'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadTextFile(scraperFilename, scraperScript, 'text/javascript;charset=utf-8');
-                      notify(`Descargado ${scraperFilename}`, 'success');
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg text-[13px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E]"
-                  >
-                    <Download className="w-4 h-4 text-[#33C6F4]" />
-                    <span>.js</span>
-                  </button>
+                    <span>
+                      {copiedId === 'js_open'
+                        ? 'Copiado · Abriendo Mercado Libre'
+                        : 'Copiar y abrir Mercado Libre'}
+                    </span>
+                  </a>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(scraperScript, 'js', `Script JS copiado (${brandItems.length} ítems)`)
+                      }
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4] whitespace-nowrap"
+                    >
+                      {copiedId === 'js' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-[#33C6F4]" />
+                      )}
+                      <span>{copiedId === 'js' ? 'Copiado' : 'Solo copiar JS'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadTextFile(scraperFilename, scraperScript, 'text/javascript;charset=utf-8');
+                        notify(`Descargado ${scraperFilename}`, 'success');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:bg-[#22262E] whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#33C6F4]" />
+                      <span>Descargar .js</span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11.5px] text-[#7F899B] leading-relaxed">
+                    Si Chrome bloquea pegar, escribe <span className="font-mono text-[#D2D7E0]">allow pasting</span> y pulsa Enter. Esta versión busca en <span className="text-[#C8D0DC]">HD original (D_NQ_NP_ / -O)</span>, reintenta si Mercado Libre limita peticiones y simplifica títulos largos si no aparecen fotos.
+                  </p>
                 </div>
               </div>
 
@@ -885,8 +1513,11 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                     <Upload className="w-4 h-4 text-emerald-400" />
                     <span>3B. Subir JSON descargado</span>
                   </div>
-                  <span className="font-mono text-[11.5px] text-emerald-400 tabular-nums">
-                    {itemsWithPhotosCount}/{brandItems.length} con fotos
+                  <span className="font-mono text-[11.5px] tabular-nums">
+                    <span className="text-emerald-400">{itemsWithPhotosCount} con fotos</span>
+                    {itemsMissingPhotos.length > 0 && (
+                      <span className="text-amber-300"> · {itemsMissingPhotos.length} sin</span>
+                    )}
                   </span>
                 </div>
 
@@ -932,7 +1563,41 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 {itemsWithPhotosCount > 0 && (
                   <div className="flex items-center gap-2 text-[12px] text-emerald-300">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{itemsWithPhotosCount} repuestos de {effectiveMarcaLabel} ya tienen fotos listas.</span>
+                    <span>{itemsWithPhotosCount} repuestos ({displayMarcaLabel}) ya tienen fotos listas.</span>
+                  </div>
+                )}
+
+                {itemsWithPhotosCount > 0 && itemsMissingPhotos.length > 0 && (
+                  <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 space-y-2">
+                    <div className="flex items-start gap-2 text-[12px] text-amber-200">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        Faltan fotos en <strong>{itemsMissingPhotos.length}</strong> repuesto(s):
+                      </span>
+                    </div>
+                    <ul className="text-[11px] font-mono text-amber-100/85 space-y-0.5 pl-6 max-h-24 overflow-y-auto">
+                      {itemsMissingPhotos.slice(0, 6).map((e) => (
+                        <li key={e.id} className="truncate">
+                          [{e.id}] {e.item.item}
+                        </li>
+                      ))}
+                      {itemsMissingPhotos.length > 6 && (
+                        <li className="text-amber-300/80">... y {itemsMissingPhotos.length - 6} más</li>
+                      )}
+                    </ul>
+                    {!onlyWithoutPhotos && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOnlyWithoutPhotos(true);
+                          notify(`Filtrado: solo ${itemsMissingPhotos.length} ítems sin fotos`, 'info');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11.5px] font-semibold text-[#0B0D11] bg-amber-400 hover:bg-amber-300"
+                      >
+                        <ImageOff className="w-3.5 h-3.5" />
+                        <span>Filtrar solo los {itemsMissingPhotos.length} sin fotos y reintentar</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -959,7 +1624,11 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               </div>
               <div className="font-mono text-[12px] text-[#C8D0DC] space-y-1 pl-1">
                 <div className="text-[#33C6F4]">
-                  {settings.carpetaDestinoNombre}/{marca === 'TODAS' ? '<MARCA>' : marca.replace(/[^A-Z0-9]+/gi, '_')}/
+                  {settings.carpetaDestinoNombre}/
+                  {marcaMode === 'MARCAS' && activeSelectedMarcas.length === 1
+                    ? activeSelectedMarcas[0].replace(/[^A-Z0-9]+/gi, '_')
+                    : '<MARCA>'}
+                  /
                 </div>
                 {sampleFolderPreview.map((folder) => (
                   <div key={folder} className="pl-4 text-[#D2D7E0] truncate">
@@ -972,33 +1641,70 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               </div>
             </div>
 
-            <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-2.5">
+            <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-3">
               <div className="text-[12px] text-[#98A1B0]">
-                Coloca <span className="font-mono text-[#D2D7E0]">{pythonFilename}</span> en la misma carpeta que <span className="font-mono text-[#D2D7E0]">{jsonFilename}</span> y ejecuta:
+                Coloca <span className="font-mono text-[#D2D7E0]">{pythonFilename}</span> en la misma carpeta que <span className="font-mono text-[#D2D7E0]">{jsonFilename}</span> y elige el modo:
               </div>
-              <div className="flex items-center justify-between gap-2 bg-[#16181D] border border-[#2C313C] rounded-lg px-3 py-2.5">
-                <code className="font-mono text-[12.5px] text-emerald-400 truncate">
-                  python {pythonFilename} {jsonFilename}
-                </code>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void copyText(
-                      `python ${pythonFilename} ${jsonFilename}`,
-                      'cmd4',
-                      'Comando copiado'
-                    )
-                  }
-                  className="text-[#8E97A6] hover:text-[#33C6F4] shrink-0"
-                  aria-label="Copiar comando"
-                >
-                  {copiedId === 'cmd4' ? (
-                    <Check className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-4 h-4" />
-                  )}
-                </button>
+
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#16181D] border border-[#2C313C] rounded-lg px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#8E97A6]">Normal (baja faltantes y salta las que ya existen):</div>
+                    <code className="font-mono text-[12.5px] text-emerald-400 break-all">
+                      python {pythonFilename} {jsonFilename}
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        `python ${pythonFilename} ${jsonFilename}`,
+                        'cmd4',
+                        'Comando normal copiado'
+                      )
+                    }
+                    className="text-[#8E97A6] hover:text-[#33C6F4] shrink-0 self-end sm:self-center"
+                    aria-label="Copiar comando normal"
+                  >
+                    {copiedId === 'cmd4' ? (
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#16181D] border border-[#33C6F4]/35 rounded-lg px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#33C6F4]">Mejorar a HD (re-descarga y reemplaza fotos viejas de baja calidad):</div>
+                    <code className="font-mono text-[12.5px] text-[#33C6F4] break-all">
+                      python {pythonFilename} {jsonFilename} --reemplazar-fotos
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        `python ${pythonFilename} ${jsonFilename} --reemplazar-fotos`,
+                        'cmd4_hd',
+                        'Comando HD (--reemplazar-fotos) copiado'
+                      )
+                    }
+                    className="text-[#8E97A6] hover:text-[#33C6F4] shrink-0 self-end sm:self-center"
+                    aria-label="Copiar comando HD"
+                  >
+                    {copiedId === 'cmd4_hd' ? (
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
+
+              <p className="text-[11.5px] text-[#8E97A6] leading-relaxed">
+                Prueba primero <span className="font-mono text-[#D2D7E0]">D_NQ_NP_ / -O</span> (HD original), cae a <span className="font-mono text-[#D2D7E0]">2X -F</span> si falla, genera el archivo visual <span className="font-mono text-emerald-300">revisar_fotos.html</span> dentro de <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/</span> para verificar las fotos con doble clic, y al final lista cualquier carpeta con <strong className="text-amber-300">0 fotos</strong>.
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-2.5">
@@ -1044,125 +1750,270 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#111215] border border-[#282C35] rounded-xl p-4">
-              <label className="block space-y-1">
-                <span className="text-[11.5px] text-[#8E97A6]">Modo</span>
-                <select
-                  value={fbAuto ? 'auto' : 'manual'}
-                  onChange={(e) => setFbAuto(e.target.value === 'auto')}
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
-                >
-                  <option value="manual">Revisar antes de publicar</option>
-                  <option value="auto">Auto-publicar</option>
-                </select>
-              </label>
+            <div className="bg-[#111215] border border-[#282C35] rounded-xl divide-y divide-[#232730]">
+              {/* Grupo 1: Datos del anuncio */}
+              <div className="p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-[12px] font-semibold text-[#E2E8F0]">
+                    1. Datos de cada publicación
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-[12px] text-[#33C6F4] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fbMasterMode}
+                      onChange={(e) => setFbMasterMode(e.target.checked)}
+                      className="accent-[#33C6F4]"
+                    />
+                    <span>Script maestro único (paso5_publicar_fb.py para todas las marcas)</span>
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <label className="block space-y-1">
+                    <span className="text-[11.5px] text-[#9BA5B5]">Modo</span>
+                    <select
+                      value={fbAuto ? 'auto' : 'manual'}
+                      onChange={(e) => setFbAuto(e.target.value === 'auto')}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
+                    >
+                      <option value="auto">Auto-publicar</option>
+                      <option value="manual">Revisar antes de publicar</option>
+                    </select>
+                  </label>
 
-              <label className="block space-y-1">
-                <span className="text-[11.5px] text-[#8E97A6]">Precio en FB</span>
-                <select
-                  value={fbPriceMode}
-                  onChange={(e) => setFbPriceMode(e.target.value === 'costo' ? 'costo' : 'venta')}
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
-                >
-                  <option value="venta">Precio 1 Venta ($)</option>
-                  <option value="costo">Precio 1 Costo ($)</option>
-                </select>
-              </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11.5px] text-[#9BA5B5]">Precio en FB</span>
+                    <select
+                      value={fbPriceMode}
+                      onChange={(e) => setFbPriceMode(e.target.value === 'costo' ? 'costo' : 'venta')}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
+                    >
+                      <option value="venta">Precio 1 Venta ($)</option>
+                      <option value="costo">Precio 1 Costo ($)</option>
+                    </select>
+                  </label>
 
-              <label className="block space-y-1">
-                <span className="text-[11.5px] text-[#8E97A6]">Estado</span>
-                <select
-                  value={fbEstado}
-                  onChange={(e) =>
-                    setFbEstado(e.target.value as 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado')
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
-                >
-                  <option value="Nuevo">Nuevo</option>
-                  <option value="Usado - Como nuevo">Usado - Como nuevo</option>
-                  <option value="Usado - Buen estado">Usado - Buen estado</option>
-                </select>
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-[11.5px] text-[#8E97A6]">Límite por tanda</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={fbLimite}
-                  onChange={(e) => {
-                    const v = parseInt(e.target.value, 10);
-                    if (Number.isFinite(v) && v >= 1 && v <= 200) setFbLimite(v);
-                  }}
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9] tabular-nums"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-[11.5px] text-[#8E97A6]">Categoría</span>
-                <input
-                  type="text"
-                  value={fbCategoria}
-                  onChange={(e) => setFbCategoria(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-[11.5px] text-[#8E97A6]">Ubicación (opcional)</span>
-                <input
-                  type="text"
-                  value={fbUbicacion}
-                  onChange={(e) => setFbUbicacion(e.target.value)}
-                  placeholder="Ej. Caracas, Venezuela"
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9] placeholder:text-[#5C6473]"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block space-y-1">
-                  <span className="text-[11.5px] text-[#8E97A6]">Pausa min</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={300}
-                    value={fbPausaMin}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      if (Number.isFinite(v) && v >= 5) {
-                        setFbPausaMin(v);
-                        if (fbPausaMax < v + 5) setFbPausaMax(v + 5);
+                  <label className="block space-y-1">
+                    <span className="text-[11.5px] text-[#9BA5B5]">Estado</span>
+                    <select
+                      value={fbEstado}
+                      onChange={(e) =>
+                        setFbEstado(e.target.value as 'Nuevo' | 'Usado - Como nuevo' | 'Usado - Buen estado')
                       }
-                    }}
-                    className="w-full px-2 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9]"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11.5px] text-[#8E97A6]">Pausa max</span>
-                  <input
-                    type="number"
-                    min={10}
-                    max={600}
-                    value={fbPausaMax}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      if (Number.isFinite(v) && v >= fbPausaMin + 5) setFbPausaMax(v);
-                    }}
-                    className="w-full px-2 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9]"
-                  />
-                </label>
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
+                    >
+                      <option value="Nuevo">Nuevo</option>
+                      <option value="Usado - Como nuevo">Usado - Como nuevo</option>
+                      <option value="Usado - Buen estado">Usado - Buen estado</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11.5px] text-[#9BA5B5]">Categoría</span>
+                    <input
+                      type="text"
+                      value={fbCategoria}
+                      onChange={(e) => setFbCategoria(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11.5px] text-[#9BA5B5]">Ubicación (opcional)</span>
+                    <input
+                      type="text"
+                      value={fbUbicacion}
+                      onChange={(e) => setFbUbicacion(e.target.value)}
+                      placeholder="Ej. Caracas, Venezuela"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9] placeholder:text-[#5C6473]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11.5px] text-[#9BA5B5]">Formato del título (sin paréntesis)</span>
+                    <select
+                      value={fbFormatoTitulo}
+                      onChange={(e) =>
+                        setFbFormatoTitulo(
+                          e.target.value as 'marca_espacio' | 'sin_marca' | 'codigo'
+                        )
+                      }
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] text-[#F4F6F9]"
+                    >
+                      <option value="marca_espacio">Nombre + marca (sin paréntesis)</option>
+                      <option value="sin_marca">Solo nombre del repuesto (marca en descripción)</option>
+                      <option value="codigo">Nombre + marca + código (anti-duplicados)</option>
+                    </select>
+                  </label>
+
+                  <label className="flex items-end pb-2 gap-2 cursor-pointer text-[12.5px] text-[#D2D7E0]">
+                    <input
+                      type="checkbox"
+                      checked={fbRedondear}
+                      onChange={(e) => setFbRedondear(e.target.checked)}
+                      className="accent-[#33C6F4]"
+                    />
+                    <span>Redondear precio a entero</span>
+                  </label>
+                </div>
               </div>
 
-              <label className="flex items-end pb-2 gap-2 cursor-pointer text-[12.5px] text-[#D2D7E0]">
-                <input
-                  type="checkbox"
-                  checked={fbRedondear}
-                  onChange={(e) => setFbRedondear(e.target.checked)}
-                  className="accent-[#33C6F4]"
-                />
-                <span>Redondear precio</span>
-              </label>
+              {/* Grupo 2: Ritmo y pausas */}
+              <div className="p-4 space-y-4">
+                <div className="text-[12px] font-semibold text-[#E2E8F0]">
+                  2. Ritmo y pausas (para evitar bloqueos)
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  {/* Pausa corta en segundos */}
+                  <div className="space-y-2">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-[#F4F6F9]">
+                        Espera entre un anuncio y otro
+                      </div>
+                      <p className="text-[11.5px] text-[#8E97A6]">
+                        Pausa corta al azar en <strong className="text-[#D2D7E0]">segundos</strong>.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#9BA5B5]">Mínimo (seg)</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={300}
+                          value={fbPausaMin}
+                          onChange={(e) => {
+                            const v = parseInt(e.target.value, 10);
+                            if (Number.isFinite(v) && v >= 5) {
+                              setFbPausaMin(v);
+                              if (fbPausaMax < v + 5) setFbPausaMax(v + 5);
+                            }
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9] tabular-nums"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#9BA5B5]">Máximo (seg)</span>
+                        <input
+                          type="number"
+                          min={10}
+                          max={600}
+                          value={fbPausaMax}
+                          onChange={(e) => {
+                            const v = parseInt(e.target.value, 10);
+                            if (Number.isFinite(v) && v >= fbPausaMin + 5) setFbPausaMax(v);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9] tabular-nums"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Descanso largo por tandas en minutos */}
+                  <div className="space-y-2 lg:border-l lg:border-[#232730] lg:pl-4">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-[#F4F6F9]">
+                        Descanso largo por tandas
+                      </div>
+                      <p className="text-[11.5px] text-[#8E97A6]">
+                        Cada X anuncios, para unos <strong className="text-[#D2D7E0]">minutos</strong> y vuelve.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#9BA5B5]">Cada (anuncios)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={200}
+                          value={fbPausarCada}
+                          onChange={(e) => {
+                            const v = parseInt(e.target.value, 10);
+                            if (Number.isFinite(v) && v >= 0 && v <= 200) setFbPausarCada(v);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9] tabular-nums"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#9BA5B5]">Descanso (min)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={240}
+                          value={fbPausaTandaMin}
+                          disabled={fbPausarCada <= 0}
+                          onChange={(e) => {
+                            const v = parseInt(e.target.value, 10);
+                            if (Number.isFinite(v) && v >= 1 && v <= 240) setFbPausaTandaMin(v);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9] tabular-nums disabled:opacity-45"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Total de la sesión */}
+                  <div className="space-y-2 lg:border-l lg:border-[#232730] lg:pl-4">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-[#F4F6F9]">
+                        Límite de esta sesión
+                      </div>
+                      <p className="text-[11.5px] text-[#8E97A6]">
+                        Pon <strong className="text-[#D2D7E0]">0</strong> para publicar todas las pendientes.
+                      </p>
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#9BA5B5]">Total a publicar</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        value={fbLimite}
+                        onChange={(e) => {
+                          const v = parseInt(e.target.value, 10);
+                          if (Number.isFinite(v) && v >= 0 && v <= 500) setFbLimite(v);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#16181D] border border-[#2C313C] text-[12.5px] font-mono text-[#F4F6F9] tabular-nums"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="text-[12.5px] text-[#C8D0DC] bg-[#16181D] border border-[#232730] rounded-lg px-3.5 py-2.5 leading-relaxed">
+                  <span className="text-[#33C6F4] font-semibold">Resumen: </span>
+                  Publicará{' '}
+                  <strong className="text-[#F4F6F9]">
+                    {fbLimite === 0 ? 'todas las pendientes' : `hasta ${fbLimite} anuncios`}
+                  </strong>
+                  , esperando entre{' '}
+                  <strong className="text-[#F4F6F9]">
+                    {fbPausaMin} y {fbPausaMax} segundos
+                  </strong>{' '}
+                  entre cada uno
+                  {fbPausarCada > 0 ? (
+                    <>
+                      , y cada{' '}
+                      <strong className="text-[#F4F6F9]">{fbPausarCada} anuncios</strong>{' '}
+                      descansará{' '}
+                      <strong className="text-[#F4F6F9]">{fbPausaTandaMin} min</strong> antes de seguir.
+                    </>
+                  ) : (
+                    <> (sin descansos largos automáticos).</>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-[#141A18] border border-emerald-500/25 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-start gap-3 text-[12px] text-[#C8D0DC]">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold text-emerald-300">
+                  Protecciones activas en este script (v2.19)
+                </div>
+                <p className="text-[#B6C2BC] leading-relaxed">
+                  Salta carpetas sin fotos de producto, convierte <span className="font-mono text-[#F4F6F9]">.webp → .jpg</span> en calidad 95 (requiere <span className="font-mono text-[#F4F6F9]">pillow</span>), reintenta foto por foto si Facebook intenta dejar solo 1, y guarda <span className="font-mono text-[#F4F6F9]">fotos_subidas</span> en <span className="font-mono text-[#F4F6F9]">publicados_fb.json</span>. Puede correr al mismo tiempo que <strong className="text-[#F4F6F9]">Auto-Respuestas FB</strong>.
+                </p>
+              </div>
             </div>
 
             <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-2.5 text-[12.5px]">
@@ -1171,7 +2022,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 <span className="font-mono text-[#D2D7E0]">{settings.carpetaDestinoNombre}/</span> y ejecuta en este orden:
               </div>
               {[
-                { id: 'c1', label: '1. Instalar (una vez)', cmd: 'pip install playwright pillow && playwright install chromium', color: 'text-[#33C6F4]' },
+                { id: 'c1', label: '1. Instalar / actualizar', cmd: 'pip install --upgrade playwright pillow && playwright install chromium', color: 'text-[#33C6F4]' },
                 { id: 'c2', label: '2. Simular primero', cmd: `python ${fbPayload.filename} --dry-run`, color: 'text-amber-300' },
                 { id: 'c3', label: '3. Publicar en FB', cmd: `python ${fbPayload.filename}`, color: 'text-emerald-400' },
               ].map((row) => (
@@ -1197,6 +2048,17 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                   </button>
                 </div>
               ))}
+              <p className="text-[11.5px] text-[#9BA5B5] pt-1">
+                En vivo incluye botón flotante <span className="text-[#F4F6F9]">Pausar / Reanudar</span> arriba a la derecha del navegador y comandos en consola:{' '}
+                <code className="font-mono text-[#33C6F4]">p</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">p 10</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">r</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">s</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">tanda 5</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">espera 10</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">limite 20</code>,{' '}
+                <code className="font-mono text-[#33C6F4]">q</code>.
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-2.5">
@@ -1211,6 +2073,17 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               >
                 <Store className="w-4 h-4 stroke-[2.3]" />
                 <span>Descargar {fbPayload.filename}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadTextFile(launcherPayload.filename, launcherPayload.batCode, 'text/plain;charset=utf-8');
+                  notify(`Descargado lanzador Windows: ${launcherPayload.filename}`, 'success');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-medium text-[#33C6F4] bg-[#16181D] border border-[#33C6F4]/40 hover:bg-[#1B2330]"
+              >
+                <Download className="w-4 h-4" />
+                <span>Descargar menú Windows (.bat)</span>
               </button>
               <button
                 type="button"
@@ -1232,6 +2105,95 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 <FolderOpen className="w-4 h-4 text-[#33C6F4]" />
                 <span>Ver cola Por publicar</span>
               </button>
+            </div>
+
+            {/* Sincronización automática en vivo (Opción 1 + Opción 2) */}
+            <LiveSyncPanel />
+
+            {/* Sincronizar progreso de publicación */}
+            <div className="bg-[#111215] border border-[#282C35] rounded-xl p-4 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <h3 className="text-[13.5px] font-semibold text-[#F4F6F9]">
+                    Actualizar progreso de esta selección
+                  </h3>
+                  <p className="text-[12px] text-[#9BA5B5]">
+                    Cuando termines de publicar en Facebook, sube <span className="font-mono text-[#D2D7E0]">publicados_fb.json</span> para marcar exacto lo subido o márcalo manualmente.
+                  </p>
+                </div>
+                <div className="text-[12.5px] font-mono tabular-nums text-[#D2D7E0] shrink-0">
+                  <span className="text-emerald-400 font-semibold">{brandPublishedCount}</span>
+                  <span className="text-[#697386]"> / {brandItems.length} publicados</span>
+                </div>
+              </div>
+
+              <div className="h-1.5 rounded-full bg-[#1B1E24] overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400 transition-all duration-300"
+                  style={{ width: `${brandPublishedPct}%` }}
+                />
+              </div>
+
+              <input
+                ref={fbLogInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportFbLog}
+                className="hidden"
+              />
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => fbLogInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium text-[#D2D7E0] bg-[#1B1E24] border border-[#2C313C] hover:border-[#33C6F4] hover:text-[#F4F6F9]"
+                >
+                  <Upload className="w-4 h-4 text-[#33C6F4]" />
+                  <span>Subir publicados_fb.json</span>
+                </button>
+
+                {pendingBrandCount === 0 && brandItems.length > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/25">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Toda la selección ya está publicada</span>
+                  </span>
+                ) : confirmMarkSelection ? (
+                  <div className="inline-flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleConfirmMarkSelectionPublished}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] bg-emerald-400 hover:bg-emerald-300"
+                    >
+                      <Check className="w-4 h-4 stroke-[2.5]" />
+                      <span>Confirmar ({brandItems.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmMarkSelection(false)}
+                      className="px-3 py-2 rounded-lg text-[13px] font-medium text-[#9BA5B5] hover:text-[#F4F6F9] bg-[#1B1E24] border border-[#2C313C]"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={brandItems.length === 0}
+                    onClick={() => setConfirmMarkSelection(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/35 hover:bg-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Marcar selección como publicada ({brandItems.length})</span>
+                  </button>
+                )}
+              </div>
+
+              <PublishedLogCleaner
+                currentSelectionCodes={currentSelectionCodes}
+                currentSelectionLabel={displayMarcaLabel}
+                onUnmarkItems={(items) => setItemsPublished(items, false)}
+                onNotify={notify}
+              />
             </div>
           </div>
         )}
@@ -1255,11 +2217,12 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
           {step < 5 ? (
             <button
               type="button"
+              disabled={step === 2 && brandItems.length === 0}
               onClick={() => {
                 markDone(step);
                 goTo(step + 1);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-semibold text-[#0B0D11] brand-gradient-bg hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span>Siguiente paso</span>
               <ChevronRight className="w-4 h-4 stroke-[2.3]" />
